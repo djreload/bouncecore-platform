@@ -325,6 +325,61 @@ input[type="file"]::file-selector-button {
   opacity: 0.86;
 }
 
+/* A separate background plane: never over players, messages, fields or menus. */
+html[data-bc-seasonal-background="true"] :where(.bc-app-shell, .bc-dashboard-shell) {
+  background: transparent;
+}
+
+.bc-seasonal-canvas {
+  contain: strict;
+}
+
+.bc-seasonal-lights {
+  position: absolute;
+  inset: auto 0 -9px;
+  height: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--bc-light-spacing) - 6px);
+  overflow: hidden;
+  pointer-events: none;
+  border-top: 1px solid #52685a;
+  opacity: var(--bc-light-brightness);
+}
+
+.bc-seasonal-lights i {
+  flex: 0 0 6px;
+  height: 10px;
+  border-top: 3px solid #52685a;
+  border-radius: 2px 2px 50% 50%;
+  background: var(--bc-bulb-colour);
+  box-shadow: 0 1px 5px 1px var(--bc-bulb-colour);
+}
+
+.bc-seasonal-lights[data-mode="twinkle"] i {
+  animation: bc-seasonal-twinkle 5.2s ease-in-out infinite;
+  animation-delay: var(--bc-bulb-delay);
+}
+
+.bc-seasonal-lights[data-mode="chase"] i {
+  animation: bc-seasonal-twinkle 7s ease-in-out infinite;
+  animation-delay: var(--bc-bulb-delay);
+}
+
+@keyframes bc-seasonal-twinkle {
+  0%, 100% { opacity: 0.38; }
+  50% { opacity: 1; }
+}
+
+html[data-bc-page-visibility="hidden"] .bc-seasonal-lights i {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bc-seasonal-canvas { display: none; }
+  .bc-seasonal-lights i { animation: none !important; }
+}
+
 .bc-site-header {
   position: sticky;
   isolation: isolate;

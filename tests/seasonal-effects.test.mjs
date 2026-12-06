@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { defaultSeasonalSettings, normalizeSeasonalSettings, seasonalDecorations, seasonalParticleBudget, seasonalPresets, seasonalSettingsActive, seasonalFrameInterval, seasonalRouteAllowed } from "../src/lib/admin/seasonal-effects-core.ts";
+
+test("seasonal defaults are disabled, independently allocated and safe", () => {
+  const defaults = defaultSeasonalSettings();
+  assert.equal(defaults.enabled, false);
+  assert.deepEqual(normalizeSeasonalSettings(null), defaults);
+  assert.deepEqual(normalizeSeasonalSettings(defaults, true), defaults);
+  defaults.lights.colours[0] = "#000000";
+  assert.notEqual(defaultSeasonalSettings().lights.colours[0], "#000000");
+});
+
+test("seasonal presets reference only bundled, self-contained original assets", () => {
+  const ids = new Set(seasonalDecorations.map((decoration) => decoration.id));
+  for (const preset of seasonalPresets) for (const id of preset.decorations) assert.ok(ids.has(id));
+  for (const decoration of seasonalDecorations) {
+    if (!decoration.asset) continue;
+    const svg = readFileSync(new URL(`../public${decoration.asset}`, import.meta.url), "utf8");
+    assert.match(svg, /viewBox=/);
+    assert.doesNotMatch(svg, /<script|onload=|<foreignObject|href=|url\(/i);
+  }
+});
+
+test("seasonal validation rejects CSS, unknown assets and malformed switches", () => {
+  const defaults = defaultSeasonalSettings();
+  assert.throws(() => normalizeSeasonalSettings({ ...defaults, decorations: ["<script>"] }, true));
+  assert.throws(() => normalizeSeasonalSettings({ ...defaults, enabled: "true" }, true));
+  assert.throws(() => normalizeSeasonalSettings({ ...defaults, lights: { ...defaults.lights, colours: ["url(https://tracker.invalid)"] } }, true));
+  assert.throws(() => normalizeSeasonalSettings({ ...defaults, lights: { ...defaults.lights, mode: "strobe" } }, true));
+  assert.deepEqual(normalizeSeasonalSettings({ decorations: ["unknown"] }).decorations, defaults.decorations);
+  assert.deepEqual(normalizeSeasonalSettings({ ...defaults, decorations: ["snow", "snow"] }, true).decorations, ["snow"]);
+});
+
+test("seasonal validation bounds every numeric control", () => {
+  for (const [key, value] of Object.entries({ density: 10000, speed: Infinity, size: -1, opacity: 100, wind: NaN })) {
+    assert.throws(() => normalizeSeasonalSettings({ ...defaultSeasonalSettings(), [key]: value }, true));
+  }
+  assert.throws(() => normalizeSeasonalSettings({ ...defaultSeasonalSettings(), lights: { ...defaultSeasonalSettings().lights, spacing: 0 } }, true));
+});
+
+test("seasonal UTC schedules activate and stop at the exact boundaries", () => {
+  const settings = normalizeSeasonalSettings({ ...defaultSeasonalSettings(), enabled: true, startsAt: "2026-12-01T00:00:00Z", endsAt: "2027-01-02T00:00:00Z" }, true);
+  assert.equal(seasonalSettingsActive(settings, Date.parse(settings.startsAt) - 1), false);
+  assert.equal(seasonalSettingsActive(settings, Date.parse(settings.startsAt)), true);
+  assert.equal(seasonalSettingsActive(settings, Date.parse(settings.endsAt)), false);
+  assert.equal(seasonalSettingsActive({ ...settings, enabled: false }, Date.parse(settings.startsAt)), false);
+  assert.throws(() => normalizeSeasonalSettings({ ...settings, endsAt: settings.startsAt }, true));
+  assert.throws(() => normalizeSeasonalSettings({ ...settings, startsAt: "not a date" }, true));
+  assert.throws(() => normalizeSeasonalSettings({ ...settings, startsAt: "2026-02-30T00:00:00Z" }, true));
+  assert.equal(normalizeSeasonalSettings({ ...settings, endsAt: settings.startsAt }).enabled, false);
+});
+
+test("seasonal backgrounds exclude transparent broadcast overlays and full-screen games", () => {
+  assert.equal(seasonalRouteAllowed("/overlay/stars"), false);
+  assert.equal(seasonalRouteAllowed("/rave-wars/example"), false);
+  assert.equal(seasonalRouteAllowed("/games/pool"), false);
+  for (const path of ["/", "/live", "/games", "/account", "/admin/seasonal"]) assert.equal(seasonalRouteAllowed(path), true);
+});
+
+test("seasonal animation budgets honour mobile, reduced motion and performance preferences", () => {
+  const settings = { ...defaultSeasonalSettings(), density: 80 };
+  const options = { mobile: false, reducedMotion: false, animationsEnabled: true, particlesEnabled: true };
+  assert.equal(seasonalParticleBudget(settings, options), 80);
+  assert.equal(seasonalParticleBudget(settings, { ...options, mobile: true }), 14);
+  for (const override of [{ reducedMotion: true }, { animationsEnabled: false }, { particlesEnabled: false }]) assert.equal(seasonalParticleBudget(settings, { ...options, ...override }), 0);
+  assert.equal(seasonalParticleBudget({ ...settings, showOnMobile: false }, { ...options, mobile: true }), 0);
+  assert.equal(seasonalParticleBudget({ ...settings, decorations: [] }, options), 0);
+  assert.equal(seasonalFrameInterval(true), 100);
+  assert.ok(seasonalFrameInterval(false) >= 66);
+});
+
+test("seasonal writes require site management and background stays isolated", () => {
+  const action = readFileSync(new URL("../src/app/admin/seasonal/actions.ts", import.meta.url), "utf8");
+  assert.ok(action.indexOf('hasPermission(actor, "site.manage")') < action.indexOf("await updateSeasonalSettings"));
+  const canvas = readFileSync(new URL("../src/components/seasonal/seasonal-site-effects.tsx", import.meta.url), "utf8");
+  assert.match(canvas, /pointerEvents: "none"/);
+  assert.match(canvas, /zIndex: 0/);
+  assert.match(canvas, /cancelAnimationFrame/);
+  assert.match(canvas, /visibilityState/);
+  assert.doesNotMatch(canvas, /dangerouslySetInnerHTML/);
+});

@@ -95,6 +95,7 @@ import "./sheep-throw-online-target.test.mjs";
 import "./sheep-throw-batch.test.mjs";
 import "./site-connectivity-recovery.test.mjs";
 import "./site-theme.test.mjs";
+import "./seasonal-effects.test.mjs";
 import "./square-payments.test.mjs";
 import "./star-packages.test.mjs";
 import "./star-purchase-supporter-role.test.mjs";

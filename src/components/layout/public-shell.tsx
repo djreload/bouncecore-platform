@@ -6,6 +6,7 @@ import { SheepThrowOverlay } from "@/components/chat/sheep-throw-overlay";
 import { NavList } from "@/components/navigation/nav-list";
 import { PublicMobileMenu } from "@/components/navigation/public-mobile-menu";
 import { RaveWarChallengeLauncher } from "@/components/rave-wars/rave-war-challenge-overlay";
+import { SeasonalHeaderLights } from "@/components/seasonal/seasonal-site-effects";
 import { ButtonLink } from "@/components/ui/button";
 import { StarSupportOverlay } from "@/app/live/star-support-panel";
 import type { PublicChatPresenceUserRow } from "@/app/chat/state";
@@ -102,6 +103,7 @@ export async function PublicShell({ children, hideFooterOnMobile = false, mobile
             />
           </div>
         </div>
+        <SeasonalHeaderLights />
       </header>
       <StarSupportOverlay />
       {signedIn ? <SheepThrowOverlay /> : null}

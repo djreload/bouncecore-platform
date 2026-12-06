@@ -134,6 +134,7 @@ export const adminNavigation: NavigationItem[] = [
   { label: "Pages", href: "/admin/pages", icon: "layout", group: "Site & Design", requiredRoles: ["owner", "admin"] },
   { label: "Menus", href: "/admin/menus", icon: "search", group: "Site & Design", requiredRoles: ["owner", "admin"] },
   { label: "Themes", href: "/admin/themes", icon: "palette", group: "Site & Design", requiredRoles: ["owner", "admin"] },
+  { label: "Seasonal decorations", href: "/admin/seasonal", icon: "sparkles", group: "Site & Design", requiredPermission: "site.manage" },
   {
     label: "General settings",
     href: "/admin/settings",
