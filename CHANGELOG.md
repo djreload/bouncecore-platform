@@ -1,5 +1,7 @@
 # Changelog
 
+- Extended seasonal decorations into chat backgrounds with a low particle budget, and added configurable static snow blankets along page, header, footer and chat edges without covering controls or changing chat scrolling.
+
 - Added Christmas colour-flash and smooth colour-fade header lights that cycle through the selected palette, with an adjustable colour-change interval and steady-light accessibility fallback.
 
 - Added admin-managed seasonal backgrounds with Christmas, Halloween, autumn and spring presets, bundled original decorations, adjustable snowfall/motion, configurable header string lights, UTC scheduling and live settings refresh. Effects remain behind content and respect reduced-motion, battery saving, mobile budgets and page visibility.

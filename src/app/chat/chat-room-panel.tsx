@@ -49,6 +49,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { MobileThrowPicker } from "@/components/chat/mobile-throw-picker";
 import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
+import { SeasonalChatBackground } from "@/components/seasonal/seasonal-site-effects";
 import { ChatEffectSelector } from "@/app/chat/chat-effect-selector";
 import { ChatEffectText } from "@/app/chat/chat-effect-text";
 import { roleBadgeTone, roleDisplayName, visibleRoleBadges, type RoleDisplayNameMap } from "@/lib/auth/role-display";
@@ -521,6 +522,7 @@ export function ChatRoomPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const messagesViewportRef = useRef<HTMLDivElement>(null);
+  const seasonalComposerRef = useRef<HTMLDivElement>(null);
   const followLatestMessagesRef = useRef(true);
   const knownMessageIdsRef = useRef<Set<string>>(new Set());
   const knownMessagesRoomIdRef = useRef<string | undefined>(undefined);
@@ -1418,7 +1420,8 @@ export function ChatRoomPanel({
           onToggle={() => setPresenceRailOpen((open) => !open)}
         />
       ) : null}
-      <div className="flex h-full min-h-0 min-w-0 max-w-full flex-col overflow-hidden rounded-[inherit] bg-inherit">
+      <div className="relative isolate flex h-full min-h-0 min-w-0 max-w-full flex-col overflow-hidden rounded-[inherit] bg-inherit">
+      <SeasonalChatBackground composerRef={seasonalComposerRef} />
       {!hideHeader ? (
         <div className={cn("shrink-0 border-b border-bc-line p-4", mobileLiveMode && "p-3")}>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2054,6 +2057,8 @@ export function ChatRoomPanel({
       ) : null}
 
       <div
+        data-chat-composer
+        ref={seasonalComposerRef}
         className={cn(
           "shrink-0 border-t border-bc-line p-4",
           mobileLiveMode &&

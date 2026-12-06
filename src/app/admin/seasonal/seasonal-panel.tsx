@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useState, type ReactNode } from "react";
 import { Calendar, Lightbulb, Save, Snowflake } from "lucide-react";
 import { saveSeasonalSettings, type SeasonalActionState } from "@/app/admin/seasonal/actions";
-import { SeasonalCanvas, SeasonalLights, seasonalSettingsEvent } from "@/components/seasonal/seasonal-site-effects";
+import { SeasonalCanvas, SeasonalLights, SeasonalSnowBlanket, seasonalSettingsEvent } from "@/components/seasonal/seasonal-site-effects";
 import { Button } from "@/components/ui/button";
 import { seasonalDecorations, seasonalPresets, type SeasonalSettings } from "@/lib/admin/seasonal-effects-core";
 
@@ -58,13 +58,20 @@ export function SeasonalSettingsPanel({ initialSettings }: { initialSettings: Se
             {tab === "background" ? <div className="space-y-6">
               <fieldset><legend className="mb-3 text-sm font-semibold">Decorations</legend><div className="grid grid-cols-2 gap-3">{seasonalDecorations.map((decoration) => <label key={decoration.id} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-bc-electric" checked={settings.decorations.includes(decoration.id)} onChange={(event) => change("decorations", event.target.checked ? [...settings.decorations, decoration.id] : settings.decorations.filter((id) => id !== decoration.id))} />{decoration.label}</label>)}</div></fieldset>
               <div className="grid gap-5 sm:grid-cols-2">
-                <Slider label="Density" help="Maximum decorations on desktop. Phones are capped at 14." min={8} max={80} value={settings.density} onChange={(value) => change("density", value)} />
+                <Slider label="Density" help="Maximum site-background decorations on desktop. Phones are capped at 14, with up to six extra in chat." min={8} max={80} value={settings.density} onChange={(value) => change("density", value)} />
                 <Slider label="Falling speed" help="Lower values create a slower drift." min={0.25} max={2} step={0.05} unit="x" value={settings.speed} onChange={(value) => change("speed", value)} />
                 <Slider label="Decoration size" help="Scales the original artwork without changing content layout." min={0.5} max={1.8} step={0.1} unit="x" value={settings.size} onChange={(value) => change("size", value)} />
                 <Slider label="Opacity" help="Visibility against the site background." min={10} max={85} unit="%" value={settings.opacity} onChange={(value) => change("opacity", value)} />
                 <Slider label="Wind" help="Negative values drift left; positive values drift right." min={-1} max={1} step={0.05} value={settings.wind} onChange={(value) => change("wind", value)} />
               </div>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-bc-electric" checked={settings.showOnMobile} onChange={(event) => change("showOnMobile", event.target.checked)} />Show decorations and lights on mobile</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-bc-electric" checked={settings.showInChat} onChange={(event) => change("showInChat", event.target.checked)} />Decorate chat background</label>
+              <fieldset className="space-y-4 border-t border-bc-line pt-5">
+                <legend className="px-1 text-sm font-semibold">Snow blanket</legend>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-bc-electric" checked={settings.snowBlanket.enabled} onChange={(event) => change("snowBlanket", { ...settings.snowBlanket, enabled: event.target.checked })} />Snow blanket on bottom edges</label>
+                <p className="text-xs text-bc-muted">Appears with snowfall or snowflakes, along the page, header, footer and chat edges.</p>
+                <Slider label="Snow depth" help="Static snow depth along bottom edges. Header snow is kept shallow to leave navigation clear." min={6} max={32} unit="px" value={settings.snowBlanket.depth} onChange={(value) => change("snowBlanket", { ...settings.snowBlanket, depth: value })} />
+              </fieldset>
             </div> : null}
             {tab === "lights" ? <div className="space-y-6">
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-bc-electric" checked={settings.lights.enabled} onChange={(event) => light("enabled", event.target.checked)} />Enable header string lights</label>
@@ -83,8 +90,12 @@ export function SeasonalSettingsPanel({ initialSettings }: { initialSettings: Se
             <h3 className="text-sm font-semibold">Draft preview</h3>
             <div className="relative h-80 overflow-hidden rounded-md border border-bc-line bg-bc-void" data-seasonal-preview>
               <SeasonalCanvas settings={settings} preview />
-              <div className="relative h-12 border-b border-bc-line bg-bc-ink"><SeasonalLights settings={settings} /></div>
-              <div className="absolute inset-x-8 top-24 h-28 rounded-md border border-bc-line bg-bc-panel" />
+              <div className="relative h-12 border-b border-bc-line bg-bc-ink"><SeasonalSnowBlanket settings={settings} surface="header" /><SeasonalLights settings={settings} /></div>
+              <div className="absolute inset-x-8 top-24 h-28 isolate overflow-hidden rounded-md border border-bc-line bg-bc-panel">
+                {settings.showInChat ? <><SeasonalCanvas settings={settings} preview surface="chat" /><SeasonalSnowBlanket settings={settings} /></> : null}
+                <div className="relative z-10 mx-3 mt-3 rounded border border-bc-line bg-bc-ink px-3 py-2 text-xs"><span className="font-semibold">Reload</span><p className="mt-1 text-bc-muted">See you on the dancefloor.</p></div>
+              </div>
+              <SeasonalSnowBlanket settings={settings} />
             </div>
             <p className="text-xs text-bc-muted">Unsaved preview. Reduced-motion and your account performance preferences also apply here.</p>
           </aside>

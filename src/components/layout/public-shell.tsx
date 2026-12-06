@@ -6,7 +6,7 @@ import { SheepThrowOverlay } from "@/components/chat/sheep-throw-overlay";
 import { NavList } from "@/components/navigation/nav-list";
 import { PublicMobileMenu } from "@/components/navigation/public-mobile-menu";
 import { RaveWarChallengeLauncher } from "@/components/rave-wars/rave-war-challenge-overlay";
-import { SeasonalHeaderLights } from "@/components/seasonal/seasonal-site-effects";
+import { SeasonalHeaderLights, SeasonalSnowBlanket } from "@/components/seasonal/seasonal-site-effects";
 import { ButtonLink } from "@/components/ui/button";
 import { StarSupportOverlay } from "@/app/live/star-support-panel";
 import type { PublicChatPresenceUserRow } from "@/app/chat/state";
@@ -103,13 +103,14 @@ export async function PublicShell({ children, hideFooterOnMobile = false, mobile
             />
           </div>
         </div>
+        <SeasonalSnowBlanket surface="header" />
         <SeasonalHeaderLights />
       </header>
       <StarSupportOverlay />
       {signedIn ? <SheepThrowOverlay /> : null}
       {children}
       <footer
-        className={`${hideFooterOnMobile ? "hidden lg:block" : ""} bc-site-footer border-t border-bc-line bg-bc-ink`}
+        className={`${hideFooterOnMobile ? "hidden lg:block" : ""} bc-site-footer relative border-t border-bc-line bg-bc-ink`}
         data-bc-visual-part="site-footer"
       >
         <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 text-sm text-bc-muted md:grid-cols-[1.3fr_1fr_1fr]">
@@ -148,6 +149,7 @@ export async function PublicShell({ children, hideFooterOnMobile = false, mobile
           </nav>
           {stagingTarget ? <p className="md:text-right">Staging target: {stagingTarget}</p> : null}
         </div>
+        <SeasonalSnowBlanket />
       </footer>
     </div>
   );

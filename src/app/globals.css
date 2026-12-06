@@ -334,6 +334,22 @@ html[data-bc-seasonal-background="true"] :where(.bc-app-shell, .bc-dashboard-she
   contain: strict;
 }
 
+.bc-seasonal-chat-background {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  contain: strict;
+}
+
+.bc-seasonal-snowbank {
+  height: var(--bc-snow-depth, 18px);
+  background: url("/seasonal/snowbank.svg") repeat-x bottom / 640px 100%;
+  contain: strict;
+}
+
 .bc-seasonal-lights {
   position: absolute;
   inset: auto 0 -9px;

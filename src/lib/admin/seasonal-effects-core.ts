@@ -15,6 +15,8 @@ export type SeasonalSettings = {
   enabled: boolean;
   preset: SeasonalPreset;
   showOnMobile: boolean;
+  showInChat: boolean;
+  snowBlanket: { enabled: boolean; depth: number };
   decorations: SeasonalDecoration[];
   density: number;
   speed: number;
@@ -50,6 +52,8 @@ export function defaultSeasonalSettings(): SeasonalSettings {
     enabled: false,
     preset: "christmas",
     showOnMobile: true,
+    showInChat: true,
+    snowBlanket: { enabled: true, depth: 18 },
     decorations: ["snow", "snowflake", "santa"],
     density: 36,
     speed: 0.7,
@@ -70,6 +74,7 @@ function record(value: unknown): Record<string, unknown> {
 export function normalizeSeasonalSettings(value: unknown, strict = false): SeasonalSettings {
   const source = record(value);
   const lights = record(source.lights);
+  const snowBlanket = record(source.snowBlanket);
   const fallback = defaultSeasonalSettings();
   function number(input: unknown, defaultValue: number, min: number, max: number, label: string) {
     if (typeof input === "number" && Number.isFinite(input) && input >= min && input <= max) return input;
@@ -92,10 +97,16 @@ export function normalizeSeasonalSettings(value: unknown, strict = false): Seaso
   const validMode = ["steady", "twinkle", "chase", "colour-flash", "colour-fade"].includes(lights.mode as string);
   if (strict && (!validDecorations || !validColours || !validPreset || !validMode)) throw new Error("Choose valid decorations, a preset and light colours.");
   if (strict && [source.enabled, source.showOnMobile, lights.enabled].some((flag) => typeof flag !== "boolean")) throw new Error("Enable switches must be true or false.");
+  if (strict && [source.showInChat, snowBlanket.enabled].some((flag) => flag !== undefined && typeof flag !== "boolean")) throw new Error("Chat and snow blanket switches must be true or false.");
   const settings: SeasonalSettings = {
     enabled: typeof source.enabled === "boolean" ? source.enabled : fallback.enabled,
     preset: validPreset ? source.preset as SeasonalPreset : fallback.preset,
     showOnMobile: typeof source.showOnMobile === "boolean" ? source.showOnMobile : fallback.showOnMobile,
+    showInChat: typeof source.showInChat === "boolean" ? source.showInChat : fallback.showInChat,
+    snowBlanket: {
+      enabled: typeof snowBlanket.enabled === "boolean" ? snowBlanket.enabled : fallback.snowBlanket.enabled,
+      depth: number(snowBlanket.depth === undefined ? fallback.snowBlanket.depth : snowBlanket.depth, fallback.snowBlanket.depth, 6, 32, "Snow blanket depth")
+    },
     decorations: validDecorations ? [...new Set(source.decorations as SeasonalDecoration[])] : fallback.decorations,
     density: Math.round(number(source.density, fallback.density, 8, 80, "Density")),
     speed: number(source.speed, fallback.speed, 0.25, 2, "Speed"),
@@ -130,6 +141,14 @@ export function seasonalParticleBudget(settings: SeasonalSettings, options: { mo
 }
 
 export const seasonalFrameInterval = (mobile: boolean) => mobile ? 100 : 66;
+
+export function seasonalChatParticleBudget(settings: SeasonalSettings, options: Parameters<typeof seasonalParticleBudget>[1]) {
+  return settings.showInChat ? Math.min(seasonalParticleBudget(settings, options), options.mobile ? 6 : 12) : 0;
+}
+
+export function seasonalSnowBlanketEnabled(settings: SeasonalSettings) {
+  return settings.snowBlanket.enabled && settings.decorations.some((id) => id === "snow" || id === "snowflake");
+}
 
 export function seasonalLightCycle(lights: SeasonalSettings["lights"]) {
   const count = Math.max(2, lights.colours.length);

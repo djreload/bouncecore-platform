@@ -1,18 +1,20 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { usePathname } from "next/navigation";
 import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
 import {
   defaultSeasonalSettings,
   normalizeSeasonalSettings,
   seasonalBulbColours,
+  seasonalChatParticleBudget,
   seasonalDecorations,
   seasonalFrameInterval,
   seasonalLightCycle,
   seasonalParticleBudget,
   seasonalRouteAllowed,
   seasonalSettingsActive,
+  seasonalSnowBlanketEnabled,
   type SeasonalSettings
 } from "@/lib/admin/seasonal-effects-core";
 
@@ -105,6 +107,7 @@ export function SeasonalSiteProvider({ initialSettings, children }: { initialSet
   return (
     <SeasonalContext.Provider value={{ settings, active }}>
       {backgroundEnabled ? <SeasonalCanvas settings={settings} /> : null}
+      <SeasonalSnowBlanket surface="page" />
       {children}
     </SeasonalContext.Provider>
   );
@@ -112,17 +115,19 @@ export function SeasonalSiteProvider({ initialSettings, children }: { initialSet
 
 type Particle = { x: number; y: number; size: number; speed: number; phase: number; decoration: typeof seasonalDecorations[number] };
 
-export function SeasonalCanvas({ settings, preview = false }: { settings: SeasonalSettings; preview?: boolean }) {
+export function SeasonalCanvas({ settings, preview = false, surface = "site" }: { settings: SeasonalSettings; preview?: boolean; surface?: "site" | "chat" }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const { effective } = usePerformancePreferences();
   const environment = useSeasonalEnvironment();
-  const count = seasonalParticleBudget(settings, { ...environment, ...effective });
+  const count = (surface === "chat" ? seasonalChatParticleBudget : seasonalParticleBudget)(settings, { ...environment, ...effective });
 
   useEffect(() => {
     const canvas = ref.current;
     const context = canvas?.getContext("2d");
     if (!canvas || !context || !environment.visible || !count) return;
     let disposed = false;
+    let inView = true;
+    let assetsReady = false;
     let frame = 0;
     let timer: ReturnType<typeof setTimeout>;
     let width = 0;
@@ -149,11 +154,11 @@ export function SeasonalCanvas({ settings, preview = false }: { settings: Season
       });
     }
     function draw(time: number) {
-      if (disposed || !canvas || !context) return;
+      if (disposed || !inView || !canvas || !context) return;
       const elapsed = lastTime ? Math.min((time - lastTime) / 1000, 0.2) : 0;
       lastTime = time;
       context.clearRect(0, 0, width, height);
-      context.globalAlpha = settings.opacity / 100;
+      context.globalAlpha = (surface === "chat" ? Math.min(settings.opacity, 45) : settings.opacity) / 100;
       context.fillStyle = "#e6f5ff";
       for (const particle of particles) {
         particle.y += particle.speed * settings.speed * elapsed;
@@ -173,6 +178,15 @@ export function SeasonalCanvas({ settings, preview = false }: { settings: Season
       timer = setTimeout(() => { frame = requestAnimationFrame(draw); }, seasonalFrameInterval(environment.mobile));
     }
     const observer = new ResizeObserver(resize);
+    const intersection = preview ? new IntersectionObserver(([entry]) => {
+      if (inView === entry.isIntersecting) return;
+      inView = entry.isIntersecting;
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      lastTime = 0;
+      if (inView && assetsReady && !disposed) frame = requestAnimationFrame(draw);
+    }) : null;
+    intersection?.observe(canvas);
     observer.observe(canvas);
     resize();
     const loading = enabled.filter((decoration) => decoration.asset).map(async (decoration) => {
@@ -180,11 +194,41 @@ export function SeasonalCanvas({ settings, preview = false }: { settings: Season
       image.src = decoration.asset!;
       try { await image.decode(); images.set(decoration.asset!, image); } catch { /* A missing ornament never breaks the page. */ }
     });
-    void Promise.all(loading).then(() => { if (!disposed) frame = requestAnimationFrame(draw); });
-    return () => { disposed = true; clearTimeout(timer); cancelAnimationFrame(frame); observer.disconnect(); context.clearRect(0, 0, width, height); };
-  }, [settings, count, environment.mobile, environment.visible]);
+    void Promise.all(loading).then(() => { assetsReady = true; if (!disposed && inView) frame = requestAnimationFrame(draw); });
+    return () => { disposed = true; clearTimeout(timer); cancelAnimationFrame(frame); observer.disconnect(); intersection?.disconnect(); context.clearRect(0, 0, width, height); };
+  }, [settings, count, environment.mobile, environment.visible, surface, preview]);
 
-  return <canvas ref={ref} aria-hidden="true" className="bc-seasonal-canvas" data-particle-budget={count} style={{ position: preview ? "absolute" : "fixed", inset: 0, width: "100%", height: "100%", zIndex: 0, pointerEvents: "none" }} />;
+  return <canvas ref={ref} aria-hidden="true" className="bc-seasonal-canvas" data-seasonal-surface={surface} data-particle-budget={count} style={{ position: preview ? "absolute" : "fixed", inset: 0, width: "100%", height: "100%", zIndex: 0, pointerEvents: "none" }} />;
+}
+
+export function SeasonalSnowBlanket({ surface = "edge", settings: previewSettings }: { surface?: "page" | "edge" | "header"; settings?: SeasonalSettings }) {
+  const context = useContext(SeasonalContext);
+  const settings = previewSettings ?? context.settings;
+  if ((!previewSettings && !context.active) || !seasonalSnowBlanketEnabled(settings)) return null;
+  return <div aria-hidden="true" className="bc-seasonal-snowbank" data-snow-surface={surface} style={{
+    position: surface === "page" ? "fixed" : "absolute",
+    left: 0, right: 0, bottom: 0, zIndex: 0, pointerEvents: "none",
+    "--bc-snow-depth": `${surface === "header" ? Math.min(settings.snowBlanket.depth * 0.5, 12) : settings.snowBlanket.depth}px`
+  } as CSSProperties} />;
+}
+
+export function SeasonalChatBackground({ composerRef }: { composerRef?: RefObject<HTMLDivElement | null> }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { active, settings } = useContext(SeasonalContext);
+  useEffect(() => {
+    const background = ref.current;
+    const composer = composerRef?.current;
+    if (!background || !composer) return;
+    // Anchor snow above the composer without changing chat height or scroll geometry.
+    const observer = new ResizeObserver(() => { background.style.bottom = `${composer.getBoundingClientRect().height}px`; });
+    observer.observe(composer);
+    return () => observer.disconnect();
+  }, [composerRef, active, settings.showInChat]);
+  if (!active || !settings.showInChat) return null;
+  return <div ref={ref} aria-hidden="true" className="bc-seasonal-chat-background" data-bc-seasonal-chat-background>
+    <SeasonalCanvas settings={settings} preview surface="chat" />
+    <SeasonalSnowBlanket />
+  </div>;
 }
 
 export function SeasonalLights({ settings }: { settings: SeasonalSettings }) {

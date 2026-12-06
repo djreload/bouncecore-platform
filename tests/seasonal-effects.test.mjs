@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { defaultSeasonalSettings, normalizeSeasonalSettings, seasonalDecorations, seasonalParticleBudget, seasonalPresets, seasonalSettingsActive, seasonalFrameInterval, seasonalRouteAllowed, seasonalLightCycle, seasonalBulbColours } from "../src/lib/admin/seasonal-effects-core.ts";
+import { defaultSeasonalSettings, normalizeSeasonalSettings, seasonalDecorations, seasonalParticleBudget, seasonalPresets, seasonalSettingsActive, seasonalFrameInterval, seasonalRouteAllowed, seasonalLightCycle, seasonalBulbColours, seasonalChatParticleBudget, seasonalSnowBlanketEnabled } from "../src/lib/admin/seasonal-effects-core.ts";
 
 test("seasonal defaults are disabled, independently allocated and safe", () => {
   const defaults = defaultSeasonalSettings();
@@ -113,4 +113,49 @@ test("every bulb cycles all selected colours at the configured per-colour interv
     assert.equal(seasonalBulbColours(colours, 0)[0], colours[0]);
     assert.equal(seasonalBulbColours(colours, 1)[0], colours[1 % count]);
   }
+});
+
+test("chat decorations and snow blanket settings remain compatible with existing seasons", () => {
+  const legacy = defaultSeasonalSettings();
+  delete legacy.showInChat;
+  delete legacy.snowBlanket;
+  const settings = normalizeSeasonalSettings(legacy, true);
+  assert.equal(settings.showInChat, true);
+  assert.deepEqual(settings.snowBlanket, { enabled: true, depth: 18 });
+  assert.throws(() => normalizeSeasonalSettings({ ...settings, showInChat: "yes" }, true));
+  assert.throws(() => normalizeSeasonalSettings({ ...settings, snowBlanket: { enabled: "yes", depth: 18 } }, true));
+  for (const depth of [0, 5, 33, Infinity, NaN]) assert.throws(() => normalizeSeasonalSettings({ ...settings, snowBlanket: { enabled: true, depth } }, true), /Snow blanket depth/);
+});
+
+test("chat particles have a small separate budget and honour motion and performance choices", () => {
+  const settings = defaultSeasonalSettings();
+  const options = { mobile: false, reducedMotion: false, animationsEnabled: true, particlesEnabled: true };
+  assert.equal(seasonalChatParticleBudget(settings, options), 12);
+  assert.equal(seasonalChatParticleBudget(settings, { ...options, mobile: true }), 6);
+  assert.equal(seasonalChatParticleBudget({ ...settings, showInChat: false }, options), 0);
+  assert.equal(seasonalChatParticleBudget({ ...settings, showOnMobile: false }, { ...options, mobile: true }), 0);
+  for (const override of [{ animationsEnabled: false }, { particlesEnabled: false }, { reducedMotion: true }]) assert.equal(seasonalChatParticleBudget(settings, { ...options, ...override }), 0);
+});
+
+test("snow blankets only accompany snow decorations and never other seasons by accident", () => {
+  const settings = defaultSeasonalSettings();
+  assert.equal(seasonalSnowBlanketEnabled(settings), true);
+  assert.equal(seasonalSnowBlanketEnabled({ ...settings, decorations: ["snowflake"] }), true);
+  assert.equal(seasonalSnowBlanketEnabled({ ...settings, decorations: ["pumpkin", "ghost"] }), false);
+  assert.equal(seasonalSnowBlanketEnabled({ ...settings, decorations: [] }), false);
+  assert.equal(seasonalSnowBlanketEnabled({ ...settings, snowBlanket: { enabled: false, depth: 18 } }), false);
+  const asset = readFileSync(new URL("../public/seasonal/snowbank.svg", import.meta.url), "utf8");
+  assert.doesNotMatch(asset, /<script|onload=|<foreignObject|href=|url\(/i);
+});
+
+test("seasonal chat decorations preserve the existing scroll container and composer", () => {
+  const panel = readFileSync(new URL("../src/app/chat/chat-room-panel.tsx", import.meta.url), "utf8");
+  const effects = readFileSync(new URL("../src/components/seasonal/seasonal-site-effects.tsx", import.meta.url), "utf8");
+  assert.match(panel, /<SeasonalChatBackground composerRef=\{seasonalComposerRef\}/);
+  assert.match(panel, /ref=\{messagesViewportRef\}/);
+  assert.match(panel, /data-chat-composer/);
+  assert.match(effects, /IntersectionObserver/);
+  assert.match(effects, /background\.style\.bottom/);
+  const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.bc-seasonal-chat-background\s*\{[^}]*z-index: -1;[^}]*pointer-events: none;/);
 });
