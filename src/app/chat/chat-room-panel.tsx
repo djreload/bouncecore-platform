@@ -47,6 +47,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { MobileThrowPicker } from "@/components/chat/mobile-throw-picker";
 import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
 import { ChatEffectSelector } from "@/app/chat/chat-effect-selector";
 import { ChatEffectText } from "@/app/chat/chat-effect-text";
@@ -483,6 +484,8 @@ export function ChatRoomPanel({
   const [attachmentUploading, setAttachmentUploading] = useState(false);
   const [starsPanelOpen, setStarsPanelOpen] = useState(false);
   const [composerToolsOpen, setComposerToolsOpen] = useState(false);
+  const [throwPickerOpen, setThrowPickerOpen] = useState(false);
+  const closeThrowPicker = useCallback(() => setThrowPickerOpen(false), []);
   const [presenceRailOpen, setPresenceRailOpen] = useState(true);
   const [gifQuery, setGifQuery] = useState("rave");
   const [gifResults, setGifResults] = useState<GifResult[]>([]);
@@ -2168,7 +2171,8 @@ export function ChatRoomPanel({
                   className={cn(
                     "flex w-full min-w-0 flex-wrap justify-start gap-2 sm:w-auto sm:justify-end",
                     mobileLiveMode &&
-                      "grid w-full max-w-full grid-cols-[minmax(0,1fr)_2rem_minmax(4.5rem,auto)] gap-1 overflow-hidden pb-0 lg:w-auto lg:flex lg:flex-wrap lg:gap-2 lg:overflow-visible"
+                      "grid w-full max-w-full grid-cols-[minmax(0,1fr)_2rem_minmax(4.5rem,auto)] gap-1 overflow-hidden pb-0 lg:w-auto lg:flex lg:flex-wrap lg:gap-2 lg:overflow-visible",
+                    mobileLiveMode && currentUserCanThrowSheep && "grid-cols-[minmax(0,1fr)_2rem_2rem_minmax(4.5rem,auto)]"
                   )}
                 >
                   <ChatEffectSelector
@@ -2200,6 +2204,23 @@ export function ChatRoomPanel({
                     <Plus className={cn("h-3.5 w-3.5 shrink-0 transition", composerToolsOpen && "rotate-45")} aria-hidden="true" />
                     <span className="sr-only">Chat tools</span>
                   </Button>
+                  {currentUserCanThrowSheep ? (
+                    <Button
+                      aria-label="Throw to online users"
+                      className="h-8 min-h-8 w-8 shrink-0 px-0"
+                      data-chat-throw-button
+                      disabled={pending || roomLockedForUser}
+                      onClick={() => {
+                        closeComposerPanels();
+                        setThrowPickerOpen(true);
+                      }}
+                      title="Throw to online users"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <Target className="h-3.5 w-3.5 text-bc-electric" aria-hidden="true" />
+                    </Button>
+                  ) : null}
                   <Button
                     className={cn("h-8 min-h-8 shrink-0 px-2 text-[11px]", mobileLiveMode && "lg:h-8 lg:min-h-8 lg:px-3 lg:text-xs")}
                     disabled={pending || roomLockedForUser}
@@ -2483,6 +2504,9 @@ export function ChatRoomPanel({
         )}
       </div>
       </div>
+      {throwPickerOpen && currentUser && currentUserCanThrowSheep ? (
+        <MobileThrowPicker currentUserId={currentUser.id} onClose={closeThrowPicker} users={visiblePresence} />
+      ) : null}
     </section>
   );
 }

@@ -1,5 +1,7 @@
 # Changelog
 
+- Moved the group Throw picker beside Send in the mobile and desktop chat composer, with a compact Supporter/VIP-only target button; kept individual Throw shortcuts in the mobile online-user list.
+
 - Added Supporter/VIP Throw buttons to the mobile online-user list and a compact throwable picker with searchable multi-recipient selection, total star cost, one-free-throw credit, cooldown feedback, and an atomic all-or-nothing send that rechecks every recipient's active session before charging.
 
 - Simplified YouTube and Facebook restream destinations to manual server URLs and hidden stream keys. Removed OAuth connections and broadcast API automation so saved keys alone drive both independent relays, including during an active stream.

@@ -41,7 +41,7 @@ export function MobileOnlineUserList({ canThrow = false, currentUserId = null, o
   const closeThrowPicker = useCallback(() => setThrowTarget(null), []);
   const onlineCount = users.filter((user) => user.status === "online").length;
 
-  if (!users.length && !canThrow) {
+  if (!users.length) {
     return null;
   }
 
@@ -54,11 +54,6 @@ export function MobileOnlineUserList({ canThrow = false, currentUserId = null, o
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-[11px] font-semibold text-bc-muted">{onlineCount} online / {Math.max(0, users.length - onlineCount)} away</span>
-          {canThrow && currentUserId ? (
-            <button className="bc-focus-ring inline-flex min-h-8 items-center gap-1 rounded border border-bc-line bg-bc-panel px-2 text-xs font-semibold text-bc-electric" onClick={() => setThrowTarget({})} type="button">
-              <Target aria-hidden="true" className="h-3.5 w-3.5" /> Throw
-            </button>
-          ) : null}
         </div>
       </div>
       <div className="mt-3 grid max-h-[38dvh] gap-2 overflow-y-auto overscroll-contain pr-1">
