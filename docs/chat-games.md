@@ -1,0 +1,30 @@
+# Chat Games
+
+The Games hub replaces the planned 8 Ball Pool entry with a playable Rock, Paper, Scissors game. Rave Wars and the Rewards Wheel remain available.
+
+## Challenges
+
+Use **Challenge player** from a message's action menu, the desktop online-user rail, the mobile online-user list, the chat + tools, or the Rock, Paper, Scissors page. Choose a game and exactly one active online opponent. The picker refreshes current presence, game availability, Rave War cooldown and star cost from the server. RPS is free; Rave War configuration and accounting are unchanged.
+
+Recipients receive an in-site notification, preference-aware mobile push and the existing persistent, centered invitation dialog. Accepting automatically opens the correct game for both participants. Outstanding invitations and active games remain accessible under **Challenges / Game challenges** in the header/mobile menu. Declined, cancelled, expired and completed invitations leave that list automatically.
+
+## Rock, Paper, Scissors
+
+- First to two wins. Ties replay; at most nine rounds.
+- Both users choose independently and explicitly lock in. Opponent choices are hidden until both are submitted or a round expires.
+- Round timer: 30 seconds. Match limit: three minutes. Invitation expiry: five minutes.
+- A locked-in player wins a round if the opponent times out. If neither chooses, the match ends using the current score. Forfeiting awards the match to the opponent.
+- A result remains visible for ten seconds before returning to live; Keep results open cancels the return. Scores/history are saved and recent personal matches appear on the RPS page.
+- No new music, advertising, cookies, external assets or star charges are introduced. Mobile play uses ordinary touch buttons, not the Rave War native-control overlay. Next client navigation preserves the existing persistent livestream player.
+
+## Integrity And Operations
+
+Migration `0048_add_rock_paper_scissors` adds only `RpsMatch` and its indexes/foreign keys. User/room deletion cascades remove associated match records. Locked choices stay in private server state; HTTP responses use an explicit per-participant projection. The rules adjudicator is a typed adaptation of the ISC-licensed `@lucadv/rock-paper-scissors` 1.1.0 engine; its unused, old random-opponent dependencies are not installed. Attribution is in `docs/licenses/rock-paper-scissors.txt`.
+
+Database row locks serialize moves and results. Sorted user locks prevent concurrent invitations bypassing busy checks. Choices cannot change after locking; stale round numbers are rejected, and repeat identical moves are idempotent. All mutations are authenticated, same-origin checked and rate-limited. Challenge creation respects active chat bans, direct-message blocks, account verification and active target presence.
+
+`GET/POST /api/games/challenges` provides the unified invitation list/actions. Add `?compose=1&roomId=...` for picker options. `GET/POST /api/games/rock-paper-scissors/[matchId]` is participant-only and never cacheable. Visible game pages refresh once per second (2.5 seconds in reduced realtime mode), prevent overlapping requests and pause background reads. A five-second worker task settles deadlines even if both browsers close.
+
+All artwork in `public/games/rps/` is original, bundled SVG. No image host or image API credentials are needed.
+
+Run `npm test`, `npm run lint`, `npm run typecheck`, and `npm run build`. For actual database/concurrency tests, create an empty disposable database named `bouncecore_rps_smoke_*`, apply migrations, then run `RPS_SMOKE_CONFIRM=ISOLATED_DATABASE_ONLY DATABASE_URL=... npx tsx scripts/rps-smoke.ts`. The script rejects other database names and nonempty fixtures. Never point it at the live database.

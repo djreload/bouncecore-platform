@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { prisma } from "@/lib/db/prisma";
+import { createRpsChallenge, updateRpsMatch, getRpsChallenges, reconcileRpsMatches } from "@/lib/games/rps-service";
+import { rpsRules, type RpsState } from "@/lib/games/rps-core";
+
+const database = new URL(process.env.DATABASE_URL ?? "http://invalid");
+if (!/^\/bouncecore_rps_smoke_[a-z0-9_]+$/.test(database.pathname) || process.env.RPS_SMOKE_CONFIRM !== "ISOLATED_DATABASE_ONLY") throw new Error("RPS smoke tests require a disposable bouncecore_rps_smoke_* database and RPS_SMOKE_CONFIRM=ISOLATED_DATABASE_ONLY.");
+process.env.REDIS_URL = "";
+const pastReveal = async (id: string) => {
+  const row = await prisma.rpsMatch.findUniqueOrThrow({ where: { id } });
+  const state = row.state as unknown as RpsState;
+  await prisma.rpsMatch.update({ where: { id }, data: { state: { ...state, revealEndsAt: new Date(Date.now() - 100).toISOString() } } });
+  return (await updateRpsMatch(id, "one", "read"))!;
+};
+try {
+  assert.equal(await prisma.user.count(), 0, "Disposable database must be empty.");
+  for (const id of ["one", "two", "other", "off"]) {
+    await prisma.user.create({ data: { id, email: `${id}@example.invalid`, displayName: id, status: "active", emailVerifiedAt: new Date() } });
+    if (id !== "off") await prisma.authSession.create({ data: { userId: id, tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 3600_000) } });
+    await prisma.starWallet.create({ data: { userId: id, balance: 100 } });
+  }
+  const room = await prisma.chatRoom.create({ data: { slug: "live", name: "RPS isolated smoke", type: "live" } });
+  await assert.rejects(createRpsChallenge(room.id, "one", "one"));
+  await assert.rejects(createRpsChallenge(room.id, "one", "off"), /online and active/);
+  const concurrent = await Promise.allSettled([createRpsChallenge(room.id, "one", "two"), createRpsChallenge(room.id, "one", "two")]);
+  assert.equal(concurrent.filter((result) => result.status === "fulfilled").length, 1);
+  const match = concurrent.find((result) => result.status === "fulfilled")!.value!;
+  assert.equal(await prisma.rpsMatch.count(), 1);
+  assert.equal(await prisma.notification.count({ where: { userId: "two", type: "chat.game.challenge" } }), 1);
+  assert.equal((await getRpsChallenges("two"))[0].currentUserRole, "target");
+  await assert.rejects(updateRpsMatch(match.id, "other", "read"), /private match/);
+  await assert.rejects(updateRpsMatch(match.id, "one", "accept"), /no longer/);
+  await updateRpsMatch(match.id, "two", "accept");
+  assert.equal((await getRpsChallenges("one"))[0].status, "active");
+  console.log("PASS: online target, self rejection, single concurrent invitation, recipient-only acceptance, notification and private access");
+  const locked = (await updateRpsMatch(match.id, "one", "choose", "rock", 1))!;
+  assert.equal(locked.state.ownChoice, "rock");
+  const opponent = (await updateRpsMatch(match.id, "two", "read"))!;
+  assert.equal(JSON.stringify(opponent.state).includes("rock"), false);
+  await assert.rejects(updateRpsMatch(match.id, "one", "choose", "paper", 1), /already locked/);
+  await updateRpsMatch(match.id, "one", "choose", "rock", 1);
+  const results = await Promise.all([updateRpsMatch(match.id, "two", "choose", "scissors", 1), updateRpsMatch(match.id, "two", "choose", "scissors", 1)]);
+  assert.deepEqual(results[0]!.state.scores, [1, 0]);
+  assert.equal(results[1]!.state.rounds.length, 1);
+  const next = await pastReveal(match.id);
+  assert.equal(next.state.round, 2);
+  await assert.rejects(updateRpsMatch(match.id, "one", "choose", "rock", 1), /round/);
+  await Promise.all([updateRpsMatch(match.id, "one", "choose", "paper", 2), updateRpsMatch(match.id, "two", "choose", "rock", 2)]);
+  const finished = (await updateRpsMatch(match.id, "one", "read"))!;
+  assert.equal(finished.status, "finished");
+  assert.deepEqual(finished.state.scores, [2, 0]);
+  assert.equal(finished.state.winner, 0);
+  assert.equal(await prisma.chatMessage.count({ where: { mediaSourceId: match.id, body: { contains: "won Rock" } } }), 1);
+  assert.equal((await prisma.starWallet.findUniqueOrThrow({ where: { userId: "one" } })).balance, 100);
+  console.log("PASS: hidden first move, immutable lock, idempotent/concurrent choices, stale round rejection, single result, scores and no star charges");
+  await prisma.rpsMatch.updateMany({ where: { challengerId: "one" }, data: { createdAt: new Date(Date.now() - 20_000) } });
+  const declined = await createRpsChallenge(room.id, "one", "two");
+  await updateRpsMatch(declined.id, "two", "decline");
+  assert.equal((await getRpsChallenges("one")).length, 0);
+  await prisma.rpsMatch.updateMany({ where: { challengerId: "one" }, data: { createdAt: new Date(Date.now() - 20_000) } });
+  const expired = await createRpsChallenge(room.id, "one", "two");
+  await prisma.rpsMatch.update({ where: { id: expired.id }, data: { expiresAt: new Date(Date.now() - 100) } });
+  await reconcileRpsMatches();
+  assert.equal((await prisma.rpsMatch.findUniqueOrThrow({ where: { id: expired.id } })).status, "expired");
+  await prisma.rpsMatch.updateMany({ where: { challengerId: "one" }, data: { createdAt: new Date(Date.now() - 20_000) } });
+  const inactive = await createRpsChallenge(room.id, "one", "two");
+  await updateRpsMatch(inactive.id, "two", "accept");
+  const record = await prisma.rpsMatch.findUniqueOrThrow({ where: { id: inactive.id } });
+  await prisma.rpsMatch.update({ where: { id: inactive.id }, data: { state: { ...(record.state as unknown as RpsState), roundEndsAt: new Date(Date.now() - 100).toISOString() } } });
+  await reconcileRpsMatches();
+  assert.equal((await updateRpsMatch(inactive.id, "one", "read"))!.status, "finished");
+  assert.equal(rpsRules.winsRequired, 2);
+  await prisma.user.delete({ where: { id: "one" } });
+  assert.equal(await prisma.rpsMatch.count(), 0);
+  console.log("PASS: decline, invitation expiry, worker inactivity reconciliation and account-deletion cascade");
+} finally { await prisma.$disconnect(); }

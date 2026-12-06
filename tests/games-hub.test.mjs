@@ -12,7 +12,8 @@ test("the unified games hub exposes mobile-friendly games without the removed FP
   assert.match(gamesPage, /Play on Bouncecore/);
   assert.match(gamesPage, /Rave Wars/);
   assert.match(gamesPage, /Rewards Wheel/);
-  assert.match(gamesPage, /8 Ball Pool/);
+  assert.match(gamesPage, /Rock, Paper, Scissors/);
+  assert.doesNotMatch(gamesPage, /8 Ball Pool/);
   assert.match(navigation, /label: "Games", href: "\/games"/);
   assert.doesNotMatch(chatPanel, /core-fps|Core FPS|Start Core/i);
   assert.doesNotMatch(compose, /core-fps|CORE_FPS/i);

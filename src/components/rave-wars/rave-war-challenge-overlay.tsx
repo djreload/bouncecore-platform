@@ -2,11 +2,14 @@
 
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { GameChallengePicker, type GamePickerSelection } from "@/components/games/game-challenge-picker";
+import { challengePickerEvent, challengesChangedEvent, gameChallengeHref, type ChallengeGameId, type GameChallengeSummary } from "@/lib/games/challenge-core";
 import { ChevronDown, Clock3, Hourglass, Star, Swords, TimerReset } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
 import { formatRaveWarChallengeCost, formatRaveWarRuleDuration } from "@/lib/rave-wars/rave-war-challenge-terms";
-import type { RaveWarChallengeSummary } from "@/lib/rave-wars/rave-war-types";
+type RaveWarChallengeSummary = GameChallengeSummary;
 import { cn } from "@/lib/utils";
 
 type ChallengePayload = {
@@ -21,7 +24,7 @@ type RaveWarChallengeContextValue = {
   actionError: string | null;
   busyWarId: string | null;
   challenges: RaveWarChallengeSummary[];
-  navigateToWar: (warId: string) => void;
+  navigateToWar: (warId: string, gameId?: ChallengeGameId) => void;
   submitChallengeAction: (challenge: RaveWarChallengeSummary, action: ChallengeAction) => Promise<void>;
 };
 
@@ -51,6 +54,7 @@ function challengeExpiryLabel(expiresAt: string) {
 }
 
 function RaveWarChallengeTerms({ challenge }: { challenge: RaveWarChallengeSummary }) {
+  if (challenge.gameId === "rock-paper-scissors") return <p className="mt-3 text-xs font-semibold text-bc-acid">First to two wins. Secret choices. 30 seconds per round. Free to play.</p>;
   const acceptingIsFree = challenge.currentUserRole === "target" && challenge.status === "pending";
 
   return (
@@ -104,6 +108,9 @@ function useRaveWarChallengeContext() {
 }
 
 export function RaveWarChallengeProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const [picker, setPicker] = useState<GamePickerSelection | null>(null);
+  const closePicker = useCallback(() => setPicker(null), []);
   const { effective: performancePreferences } = usePerformancePreferences();
   const [pollingEnabled, setPollingEnabled] = useState(true);
   const [challenges, setChallenges] = useState<RaveWarChallengeSummary[]>([]);
@@ -116,7 +123,7 @@ export function RaveWarChallengeProvider({ children }: { children: ReactNode }) 
     }
 
     try {
-      const response = await fetch("/api/rave-wars/challenges", {
+      const response = await fetch("/api/games/challenges", {
         cache: "no-store"
       });
       const payload = (await response.json()) as ChallengePayload;
@@ -130,10 +137,10 @@ export function RaveWarChallengeProvider({ children }: { children: ReactNode }) 
     }
   }, [pollingEnabled]);
 
-  const navigateToWar = useCallback((warId: string) => {
+  const navigateToWar = useCallback((warId: string, gameId: ChallengeGameId = "rave-wars") => {
     window.sessionStorage.setItem(`rave-war-opened:${warId}`, "1");
-    window.location.assign(`/rave-wars/${warId}`);
-  }, []);
+    router.push(gameChallengeHref(gameId, warId));
+  }, [router]);
 
   const submitChallengeAction = useCallback(
     async (challenge: RaveWarChallengeSummary, action: ChallengeAction) => {
@@ -141,10 +148,11 @@ export function RaveWarChallengeProvider({ children }: { children: ReactNode }) 
       setActionError(null);
 
       try {
-        const response = await fetch("/api/rave-wars/challenges", {
+        const response = await fetch("/api/games/challenges", {
           body: JSON.stringify({
             action,
-            warId: challenge.id
+            id: challenge.id,
+            gameId: challenge.gameId
           }),
           cache: "no-store",
           headers: {
@@ -159,7 +167,7 @@ export function RaveWarChallengeProvider({ children }: { children: ReactNode }) 
         }
 
         if (action === "accept") {
-          navigateToWar(challenge.id);
+          navigateToWar(challenge.id, challenge.gameId);
           return;
         }
 
@@ -174,19 +182,21 @@ export function RaveWarChallengeProvider({ children }: { children: ReactNode }) 
   );
 
   useEffect(() => {
-    const activeChallenge = challenges.find((challenge) => challenge.status === "active");
+    const activeChallenge = challenges
+      .filter((challenge) => window.location.pathname !== challenge.href && window.sessionStorage.getItem(`rave-war-opened:${challenge.id}`) !== "1")
+      .find((challenge) => challenge.status === "active");
 
     if (!activeChallenge) {
       return;
     }
 
-    const activePath = `/rave-wars/${activeChallenge.id}`;
+    const activePath = activeChallenge.href;
 
     if (window.location.pathname === activePath || window.sessionStorage.getItem(`rave-war-opened:${activeChallenge.id}`) === "1") {
       return;
     }
 
-    navigateToWar(activeChallenge.id);
+    navigateToWar(activeChallenge.id, activeChallenge.gameId);
   }, [challenges, navigateToWar]);
 
   useEffect(() => {
@@ -207,19 +217,28 @@ export function RaveWarChallengeProvider({ children }: { children: ReactNode }) 
     }
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener(challengesChangedEvent, refreshChallenges);
 
     return () => {
       window.clearTimeout(initialRefresh);
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener(challengesChangedEvent, refreshChallenges);
     };
   }, [performancePreferences.realtimeUpdatesEnabled, pollingEnabled, refreshChallenges]);
+
+  useEffect(() => {
+    function open(event: Event) { setPicker((event as CustomEvent<GamePickerSelection>).detail ?? {}); }
+    window.addEventListener(challengePickerEvent, open);
+    return () => window.removeEventListener(challengePickerEvent, open);
+  }, []);
 
   return (
     <RaveWarChallengeContext.Provider
       value={{ actionError, busyWarId, challenges, navigateToWar, submitChallengeAction }}
     >
       {children}
+      {picker ? <GameChallengePicker selection={picker} onClose={closePicker} /> : null}
     </RaveWarChallengeContext.Provider>
   );
 }
@@ -235,7 +254,7 @@ export function RaveWarChallengeLauncher({ onNavigate, placement = "desktop" }: 
 
   function openWar(warId: string) {
     onNavigate?.();
-    navigateToWar(warId);
+    navigateToWar(warId, challenges.find((challenge) => challenge.id === warId)?.gameId);
   }
 
   const content = (
@@ -254,7 +273,7 @@ export function RaveWarChallengeLauncher({ onNavigate, placement = "desktop" }: 
           <article className="rounded-md border border-bc-line bg-bc-ink p-3" key={challenge.id}>
             <div className="min-w-0">
               <p className={cn("text-xs font-black uppercase", isActive ? "text-bc-acid" : "text-bc-electric")}>
-                {isActive ? "Active Rave War" : "Rave War Challenge"}
+                {isActive ? "Active game" : "Game challenge"}
               </p>
               <p className="mt-1 break-words text-sm font-black text-white">{challengeLabel(challenge)}</p>
               <p className="mt-1 text-xs text-bc-muted">
@@ -265,7 +284,7 @@ export function RaveWarChallengeLauncher({ onNavigate, placement = "desktop" }: 
             <div className="mt-3 flex flex-wrap gap-2">
               {isActive ? (
                 <Button className="min-h-8 px-3 text-xs" onClick={() => openWar(challenge.id)} size="sm" type="button">
-                  Open Battle
+                  Open game
                 </Button>
               ) : isTarget ? (
                 <>
@@ -323,7 +342,7 @@ export function RaveWarChallengeLauncher({ onNavigate, placement = "desktop" }: 
           type="button"
         >
           <Swords className="h-4 w-4 shrink-0 text-bc-electric" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">Rave Wars</span>
+          <span className="min-w-0 flex-1 truncate">Game challenges</span>
           <span className="rounded bg-bc-pink/15 px-1.5 py-0.5 text-[11px] font-black text-bc-pink">
             {activeCount ? `${activeCount} active` : challenges.length}
           </span>
@@ -343,7 +362,7 @@ export function RaveWarChallengeLauncher({ onNavigate, placement = "desktop" }: 
         type="button"
       >
         <Swords className="h-4 w-4 text-bc-electric" aria-hidden="true" />
-        Wars
+        Challenges
         <span className="rounded bg-bc-pink px-1.5 py-0.5 text-[10px] text-white">{activeCount || challenges.length}</span>
       </button>
       {expanded ? (
@@ -418,7 +437,7 @@ export function RaveWarChallengeOverlay() {
   const busy = busyWarId === pendingInvite.id;
 
   return (
-    <div className="fixed inset-0 z-[110] grid place-items-center overflow-y-auto bg-black/75 p-4 text-white backdrop-blur-sm">
+    <div className="fixed inset-0 z-[110] grid place-items-center overflow-y-auto bg-black/75 p-4 text-white backdrop-blur-sm" style={{ position: "fixed", inset: 0, zIndex: 110 }}>
       <div
         aria-describedby="rave-war-invite-description"
         aria-labelledby="rave-war-invite-title"
@@ -473,7 +492,7 @@ export function RaveWarChallengeOverlay() {
               size="md"
               type="button"
             >
-              {busy ? "Please wait" : "Accept war"}
+              {busy ? "Please wait" : pendingInvite.gameId === "rave-wars" ? "Accept war" : "Accept game"}
             </Button>
           </div>
           <p className="mt-3 text-xs text-bc-muted">This invitation stays here until you accept, decline, or it expires.</p>

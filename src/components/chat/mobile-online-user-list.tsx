@@ -6,6 +6,7 @@ import { useCallback, useState } from "react";
 import { MessageSquare, Target, UsersRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { MobileThrowPicker } from "@/components/chat/mobile-throw-picker";
+import { ChallengePlayerButton } from "@/components/games/challenge-player-button";
 import type { PublicChatPresenceUserRow } from "@/app/chat/state";
 import { roleBadgeTone, roleDisplayName, visibleRoleBadges, type RoleDisplayNameMap } from "@/lib/auth/role-display";
 import { cn } from "@/lib/utils";
@@ -116,6 +117,7 @@ export function MobileOnlineUserList({ canThrow = false, currentUserId = null, o
                     <Target aria-hidden="true" className="h-3.5 w-3.5" /> Throw
                   </button>
                 ) : null}
+                <ChallengePlayerButton className="col-span-full" targetUserId={user.id} disabled={user.status !== "online"} />
               </div>
             ) : null}
           </article>

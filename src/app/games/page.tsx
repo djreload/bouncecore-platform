@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { CircleDot, Gamepad2, Gift, Swords, UsersRound } from "lucide-react";
+import { Gamepad2, Gift, Swords, UsersRound } from "lucide-react";
+import Image from "next/image";
 import { PublicShell } from "@/components/layout/public-shell";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -10,9 +11,19 @@ export const metadata: Metadata = {
 
 const availableGames = [
   {
+    description: "Challenge an online player, lock in a secret choice and be first to two wins.",
+    href: "/games/rock-paper-scissors",
+    icon: Gamepad2,
+    image: "/games/rps/versus.svg",
+    linkLabel: "Play Rock, Paper, Scissors",
+    status: "Live",
+    title: "Rock, Paper, Scissors"
+  },
+  {
     description: "Challenge another chatter to a turn-based battle from the live room.",
     href: "/chat",
     icon: Swords,
+    image: "/games/rps/rave-wars.svg",
     linkLabel: "Open live chat",
     status: "Live",
     title: "Rave Wars"
@@ -21,6 +32,7 @@ const availableGames = [
     description: "Use stars to spin the configured prize wheel and claim winning rewards.",
     href: "/rewards",
     icon: Gift,
+    image: null,
     linkLabel: "Open rewards",
     status: "Live",
     title: "Rewards Wheel"
@@ -52,6 +64,7 @@ export default function GamesPage() {
 
             return (
               <article className="flex min-h-48 flex-col rounded-md border border-bc-line bg-bc-panel p-5 shadow-lg shadow-black/15" key={game.title}>
+                {game.image ? <Image src={game.image} alt="" width={640} height={320} className="mb-4 aspect-[2/1] w-full rounded object-cover" /> : null}
                 <div className="flex items-start justify-between gap-4">
                   <span className="grid h-11 w-11 place-items-center rounded-md border border-bc-electric/40 bg-bc-electric/10 text-bc-electric">
                     <Icon className="h-5 w-5" aria-hidden="true" />
@@ -69,20 +82,6 @@ export default function GamesPage() {
           })}
         </section>
 
-        <section className="flex flex-col gap-4 border-y border-bc-line py-5 sm:flex-row sm:items-center sm:justify-between" aria-label="Upcoming games">
-          <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-bc-pink/40 bg-bc-pink/10 text-bc-pink">
-              <CircleDot className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-black">8 Ball Pool</h2>
-                <Badge tone="muted">Planned</Badge>
-              </div>
-              <p className="mt-1 text-sm text-bc-muted">The next game will join this same room when it is ready for mobile play.</p>
-            </div>
-          </div>
-        </section>
       </main>
     </PublicShell>
   );

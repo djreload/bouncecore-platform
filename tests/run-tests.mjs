@@ -19,6 +19,7 @@ import "./chat-scroll-follow.test.mjs";
 import "./chat-sheep-throw-notifications.test.mjs";
 import "./cart-events.test.mjs";
 import "./games-hub.test.mjs";
+import "./rock-paper-scissors.test.mjs";
 import "./default-public-assets.test.mjs";
 import "./dashboard-navigation.test.mjs";
 import "./direct-messages.test.mjs";

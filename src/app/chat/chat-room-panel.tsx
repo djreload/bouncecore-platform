@@ -23,6 +23,7 @@ import {
   Download,
   FileArchive,
   Flag,
+  Gamepad2,
   ImageIcon,
   LoaderCircle,
   Lock,
@@ -50,6 +51,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { MobileThrowPicker } from "@/components/chat/mobile-throw-picker";
 import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
 import { SeasonalChatBackground } from "@/components/seasonal/seasonal-site-effects";
+import { ChallengePlayerButton } from "@/components/games/challenge-player-button";
 import { ChatEffectSelector } from "@/app/chat/chat-effect-selector";
 import { ChatEffectText } from "@/app/chat/chat-effect-text";
 import { roleBadgeTone, roleDisplayName, visibleRoleBadges, type RoleDisplayNameMap } from "@/lib/auth/role-display";
@@ -66,11 +68,7 @@ import {
   type SheepThrowSettings
 } from "@/lib/chat/sheep-throw-settings";
 import { cn } from "@/lib/utils";
-import {
-  defaultRaveWarSettings,
-  formatRaveWarCooldownLabel,
-  type RaveWarSettings
-} from "@/lib/rave-wars/rave-war-settings";
+import type { RaveWarSettings } from "@/lib/rave-wars/rave-war-settings";
 import {
   initialPublicChatActionState,
   type PublicChatActionState,
@@ -250,8 +248,6 @@ function ChatPresenceRail({
   formAction,
   open,
   pending,
-  raveWarDisabledReason,
-  raveWarStatusLabel,
   roleDisplayLabels,
   roomId,
   roomLockedForUser,
@@ -268,8 +264,6 @@ function ChatPresenceRail({
   formAction: ChatFormAction;
   open: boolean;
   pending: boolean;
-  raveWarDisabledReason: string | null;
-  raveWarStatusLabel: string;
   roleDisplayLabels: RoleDisplayNameMap;
   roomId: string | null;
   roomLockedForUser: boolean;
@@ -320,7 +314,7 @@ function ChatPresenceRail({
                   roomLockedForUser ||
                   user.status !== "online" ||
                   Boolean(sheepThrowDisabledReason);
-                const raveWarDisabled = pending || roomLockedForUser || user.status !== "online" || Boolean(raveWarDisabledReason);
+                const raveWarDisabled = pending || roomLockedForUser || user.status !== "online";
 
                 return (
                   <article className="rounded-md border border-bc-line bg-bc-ink p-2" key={user.id}>
@@ -371,26 +365,7 @@ function ChatPresenceRail({
                       </ButtonLink>
                     ) : null}
                     {canShowRaveWarAction ? (
-                      <form action={formAction} className="mt-2">
-                        <input name="intent" type="hidden" value="rave-war" />
-                        <input name="roomId" type="hidden" value={roomId ?? ""} />
-                        <input name="targetUserId" type="hidden" value={user.id} />
-                        <Button
-                          className="w-full min-h-7 px-2 text-[11px]"
-                          disabled={raveWarDisabled}
-                          size="sm"
-                          title={
-                            user.status !== "online"
-                              ? "User must be online and active."
-                              : raveWarDisabledReason ?? `Start a private Rave War for ${raveWarStatusLabel}`
-                          }
-                          type="submit"
-                          variant="ghost"
-                        >
-                          <Swords className="h-3.5 w-3.5 text-bc-electric" aria-hidden="true" />
-                          Rave War
-                        </Button>
-                      </form>
+                      <ChallengePlayerButton className="mt-2 w-full min-h-7 px-2 text-[11px]" disabled={raveWarDisabled} roomId={roomId} targetUserId={user.id} />
                     ) : null}
                     {canShowThrowAction ? (
                       <form
@@ -461,9 +436,6 @@ export function ChatRoomPanel({
   presenceUsers = [],
   currentUser,
   currentStarBalance = 0,
-  raveWarEffectiveCostStars,
-  raveWarRemainingCooldownSeconds = 0,
-  raveWarSettings = defaultRaveWarSettings,
   sheepFreeThrowAvailable = false,
   sheepRemainingCooldownSeconds = 0,
   sheepSettings = defaultSheepThrowSettings,
@@ -589,18 +561,9 @@ export function ChatRoomPanel({
   const currentUserCanModerate = hasPermission(currentUser, "moderation.use");
   const currentUserCanClearChat = Boolean(currentUser && (hasRole(currentUser, "admin") || hasRole(currentUser, "owner")));
   const currentUserCanThrowSheep = Boolean(currentUser && hasRole(currentUser, "supporter"));
-  const currentUserCanStartRaveWars = Boolean(currentUser && raveWarSettings.enabled);
+  const currentUserCanStartRaveWars = Boolean(currentUser);
   const availableThrowSprites = useMemo(() => getAvailableSheepThrowSprites(sheepSettings), [sheepSettings]);
   const defaultThrowSprite = availableThrowSprites[0];
-  const effectiveRaveWarCostStars = raveWarEffectiveCostStars ?? raveWarSettings.costStars;
-  const raveWarDisabledReason = !raveWarSettings.enabled
-    ? "Rave Wars are disabled."
-    : raveWarRemainingCooldownSeconds > 0
-      ? `Rave War cooldown: ${formatRaveWarCooldownLabel(raveWarRemainingCooldownSeconds)}.`
-      : effectiveRaveWarCostStars > currentStarBalance
-        ? `You need ${effectiveRaveWarCostStars.toLocaleString("en-GB")} stars to start a Rave War.`
-        : null;
-  const raveWarStatusLabel = effectiveRaveWarCostStars > 0 ? `${effectiveRaveWarCostStars.toLocaleString("en-GB")} stars` : "free";
   const effectiveSheepCostStars = localSheepFreeThrowAvailable ? 0 : sheepSettings.costStars;
   const currentUserCanAffordSheep = localStarBalance >= effectiveSheepCostStars;
   const sheepThrowCostLabel = localSheepFreeThrowAvailable
@@ -1409,8 +1372,6 @@ export function ChatRoomPanel({
           formAction={formAction}
           open={presenceRailOpen}
           pending={pending}
-          raveWarDisabledReason={raveWarDisabledReason}
-          raveWarStatusLabel={raveWarStatusLabel}
           roleDisplayLabels={roleDisplayLabels}
           roomId={selectedRoom?.id ?? null}
           roomLockedForUser={roomLockedForUser}
@@ -1536,9 +1497,9 @@ export function ChatRoomPanel({
                 Boolean(reaction.option)
               );
 
-            if (message.kind === "sheep" || message.kind === "rave-war") {
-              const isRaveWarToast = message.kind === "rave-war";
-              const ToastIcon = isRaveWarToast ? Swords : Sparkles;
+            if (message.kind === "sheep" || message.kind === "rave-war" || message.kind === "game") {
+              const isRaveWarToast = message.kind === "rave-war" || message.kind === "game";
+              const ToastIcon = message.kind === "game" ? Gamepad2 : isRaveWarToast ? Swords : Sparkles;
 
               return (
                 <article
@@ -1801,20 +1762,7 @@ export function ChatRoomPanel({
                       ) : null}
 
                       {canStartRaveWarAtMessageAuthor ? (
-                        <form action={formAction} className="inline-flex">
-                          <input name="intent" type="hidden" value="rave-war" />
-                          <input name="roomId" type="hidden" value={selectedRoom.id} />
-                          <input name="targetUserId" type="hidden" value={message.authorUserId ?? ""} />
-                          <button
-                            className={messageActionButtonClass}
-                            disabled={pending || roomLockedForUser || Boolean(raveWarDisabledReason)}
-                            title={raveWarDisabledReason ?? `Start a private Rave War for ${raveWarStatusLabel}`}
-                            type="submit"
-                          >
-                            <Swords className="h-3.5 w-3.5 text-bc-electric" aria-hidden="true" />
-                            Rave War
-                          </button>
-                        </form>
+                        <ChallengePlayerButton className={messageActionButtonClass} disabled={pending || roomLockedForUser} roomId={selectedRoom.id} targetUserId={message.authorUserId ?? ""} />
                       ) : null}
 
                       {canThrowAtMessageAuthor ? (
@@ -2321,6 +2269,7 @@ export function ChatRoomPanel({
                     <Smile className="h-3.5 w-3.5" aria-hidden="true" />
                     Stickers
                   </Button>
+                  <ChallengePlayerButton disabled={pending || roomLockedForUser} roomId={selectedRoom.id} />
                   {currentUserCanClearChat ? (
                     <form action={formAction}>
                       <input name="intent" type="hidden" value="clear-room" />

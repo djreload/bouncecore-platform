@@ -334,6 +334,33 @@ html[data-bc-seasonal-background="true"] :where(.bc-app-shell, .bc-dashboard-she
   contain: strict;
 }
 
+.bc-rps-arena {
+  position: relative;
+  overflow: hidden;
+  min-height: 180px;
+  border-bottom: 2px solid #426a76;
+  background:
+    linear-gradient(180deg, transparent 60%, #15464c55),
+    repeating-linear-gradient(0deg, transparent 0 31px, #8bb5c00c 32px),
+    #0d1720;
+}
+
+.bc-rps-ready img {
+  animation: bc-rps-idle 3s ease-in-out infinite alternate;
+}
+
+@keyframes bc-rps-idle {
+  to { transform: translateY(-5px); }
+}
+
+.bc-rps-choice[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--color-bc-electric);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bc-rps-ready img { animation: none; }
+}
+
 .bc-seasonal-chat-background {
   position: absolute;
   inset: 0;

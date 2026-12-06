@@ -30,7 +30,7 @@ test("chat presence rail can start rave wars only against online users", () => {
   const panel = readFileSync(join(process.cwd(), "src/app/chat/chat-room-panel.tsx"), "utf8");
   const service = readFileSync(join(process.cwd(), "src/lib/rave-wars/rave-war-service.ts"), "utf8");
 
-  assert.match(panel, /name="intent" type="hidden" value="rave-war"/);
+  assert.match(panel, /<ChallengePlayerButton/);
   assert.match(panel, /raveWarDisabled = pending \|\| roomLockedForUser \|\| user\.status !== "online"/);
   assert.match(service, /chatPresenceOnlineMs/);
   assert.match(service, /Rave Wars can only target users who are online and active right now\./);
@@ -212,7 +212,7 @@ test("rave war controls share one global provider and pending recipient invites 
   assert.match(layout, /\{children\}[\s\S]*<RaveWarChallengeOverlay \/>/);
   assert.match(shell, /<RaveWarChallengeLauncher placement="desktop" \/>/);
   assert.match(mobileMenu, /placement="mobile-menu"/);
-  assert.match(overlay, /Open Battle/);
+  assert.match(overlay, /Open game/);
 });
 
 test("rave war challenges queue preference-aware mobile push notifications", () => {
@@ -232,9 +232,9 @@ test("rave war active challenges auto-open once and finished wars return to live
   const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
 
   assert.match(overlay, /const pollMs = 2500/);
-  assert.match(overlay, /activeChallenge = challenges\.find\(\(challenge\) => challenge\.status === "active"\)/);
+  assert.match(overlay, /\.find\(\(challenge\) => challenge\.status === "active"\)/);
   assert.match(overlay, /window\.sessionStorage\.getItem\(`rave-war-opened:\$\{activeChallenge\.id\}`\)/);
-  assert.match(overlay, /navigateToWar\(activeChallenge\.id\)/);
+  assert.match(overlay, /navigateToWar\(activeChallenge\.id, activeChallenge\.gameId\)/);
   assert.match(game, /const liveReturnDelayMs = 4500/);
   assert.match(game, /terminalRaveWarStatuses/);
   assert.match(game, /window\.location\.assign\("\/live"\)/);

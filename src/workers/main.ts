@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { pruneInactiveUserInvites } from "../lib/auth/user-invite-service";
 import { pruneExpiredChatHistory } from "../lib/chat/chat-service";
 import { prisma } from "../lib/db/prisma";
+import { reconcileRpsMatches } from "../lib/games/rps-service";
 import { checkExpoMobilePushReceipts, processQueuedMobilePushDeliveries } from "../lib/mobile/push-dispatch-service";
 import { syncStreamProviderSnapshot } from "../lib/stream/stream-session-sync-service";
 import { monitorStalledRaveWars } from "../lib/rave-wars/rave-war-operator-alert-service";
@@ -124,6 +125,12 @@ process.once("SIGTERM", () => {
 
 const mobilePushLimit = envNumber("WORKER_MOBILE_PUSH_LIMIT", 50);
 const tasks: WorkerTask[] = [
+  {
+    enabled: true,
+    intervalMs: 5000,
+    name: "rock-paper-scissors-deadlines",
+    run: () => reconcileRpsMatches()
+  },
   {
     enabled: envBoolean("WORKER_USER_INVITE_PRUNE_ENABLED", true),
     intervalMs: envNumber("WORKER_USER_INVITE_PRUNE_INTERVAL_SECONDS", 60) * 1000,

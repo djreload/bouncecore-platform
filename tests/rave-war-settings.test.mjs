@@ -150,8 +150,11 @@ test("admin chatrooms and chat rail expose rave war settings safely", () => {
   assert.match(adminPanel, /name="matchDurationMinutes"/);
   assert.match(adminPanel, /name="turnDurationSeconds"/);
   assert.match(adminPanel, /Save Rave War/);
-  assert.match(chatPanel, /raveWarDisabledReason/);
-  assert.match(chatPanel, /formatRaveWarCooldownLabel/);
+  assert.match(chatPanel, /ChallengePlayerButton/);
+  const pickerRoute = readFileSync(join(process.cwd(), "src/app/api/games/challenges/route.ts"), "utf8");
+  assert.match(pickerRoute, /getRaveWarSettings/);
+  assert.match(pickerRoute, /remainingCooldownSeconds/);
+  assert.match(pickerRoute, /Not enough stars/);
 });
 
 test("new challenges snapshot timer settings for their full lifecycle", () => {
