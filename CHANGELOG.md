@@ -1,5 +1,7 @@
 # Changelog
 
+- Rock, Paper, Scissors now locks in immediately when a hand is chosen, with no extra confirmation button. Matches are best of five (first to three wins), ties replay, and the match timer allows five minutes while retaining the secret animated reveal.
+
 - Replaced Rock, Paper, Scissors object artwork with original hand gestures and added a server-timed, animated three-second countdown before simultaneous choice/result reveals. Choices and scores remain private through the countdown, including winning rounds, with reduced-motion support and compatibility for existing matches.
 
 - Replaced planned 8 Ball Pool with a mobile-friendly, private Rock, Paper, Scissors game featuring secret locked choices, first-to-two scoring, timers, saved results, challenge notifications and chat announcements. Added a unified game/opponent challenge picker across chat and online-user lists while preserving Rave War rules and star accounting, plus original bundled game artwork.

@@ -54,7 +54,7 @@ function challengeExpiryLabel(expiresAt: string) {
 }
 
 function RaveWarChallengeTerms({ challenge }: { challenge: RaveWarChallengeSummary }) {
-  if (challenge.gameId === "rock-paper-scissors") return <p className="mt-3 text-xs font-semibold text-bc-acid">First to two wins. Secret choices. 30 seconds per round. Free to play.</p>;
+  if (challenge.gameId === "rock-paper-scissors") return <p className="mt-3 text-xs font-semibold text-bc-acid">Best of five: first to three wins. Secret choices. 30 seconds per round. Free to play.</p>;
   const acceptingIsFree = challenge.currentUserRole === "target" && challenge.status === "pending";
 
   return (

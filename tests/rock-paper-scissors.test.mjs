@@ -52,17 +52,52 @@ test("draws replay after the reveal with no points and cleared choices", () => {
   assert.equal(state.phase, "choosing");
   assert.deepEqual(state.choices, [null, null]);
 });
-test("first to two wins ends the match without another playable round", () => {
-  let state = reveal(chooseRps(chooseRps(start(), 0, 1, "rock", time + 1), 1, 1, "scissors", time + 2));
-  state = reconcileRps(state, time + 5502);
-  state = chooseRps(chooseRps(state, 0, 2, "paper", time + 5503), 1, 2, "rock", time + 5504);
-  assert.equal(state.phase, "countdown");
-  assert.equal(state.winner, null);
-  state = reveal(state);
+test("best of five remains active at two wins and ends at three", () => {
+  let state = start();
+  for (let round = 1; round <= 3; round++) {
+    const now = time + (round - 1) * 6000;
+    state = chooseRps(chooseRps(state, 0, round, "rock", now + 1), 1, round, "scissors", now + 2);
+    assert.equal(state.phase, "countdown");
+    assert.equal(state.winner, null);
+    state = reveal(state);
+    if (round < 3) {
+      assert.equal(state.phase, "reveal");
+      assert.deepEqual(state.scores, [round, 0]);
+      state = reconcileRps(state, Date.parse(state.revealEndsAt));
+    }
+  }
   assert.equal(state.phase, "finished");
   assert.equal(state.winner, 0);
-  assert.deepEqual(state.scores, [2, 0]);
-  assert.throws(() => chooseRps(state, 1, 2, "rock", time + 8505), /ended/);
+  assert.deepEqual(state.scores, [3, 0]);
+  assert.match(state.reason, /Best of five/);
+  assert.throws(() => chooseRps(state, 1, 3, "rock", time + 15003), /ended/);
+});
+
+test("best of five supports a full five-deciding-round match ending three to two", () => {
+  let state = start();
+  for (const [index, winner] of [0, 1, 0, 1, 0].entries()) {
+    const now = time + index * 6000;
+    state = reveal(chooseRps(chooseRps(state, 0, index + 1, winner === 0 ? "rock" : "scissors", now + 1), 1, index + 1, winner === 0 ? "scissors" : "rock", now + 2));
+    if (index < 4) {
+      assert.equal(state.phase, "reveal");
+      state = reconcileRps(state, Date.parse(state.revealEndsAt));
+    }
+  }
+  assert.equal(state.phase, "finished");
+  assert.deepEqual(state.scores, [3, 2]);
+  assert.equal(state.winner, 0);
+});
+
+test("ties do not count towards the best of five or trigger the old nine-round limit", () => {
+  let state = start();
+  for (let index = 0; index < 10; index++) {
+    state = reveal(chooseRps(chooseRps(state, 0, index + 1, "paper", time + index * 6000 + 1), 1, index + 1, "paper", time + index * 6000 + 2));
+    assert.equal(state.phase, "reveal");
+    assert.deepEqual(state.scores, [0, 0]);
+    state = reconcileRps(state, Date.parse(state.revealEndsAt));
+  }
+  assert.equal(state.round, 11);
+  assert.equal(state.phase, "choosing");
 });
 test("round expiry awards only a locked-in player and inactivity ends the match", () => {
   const state = reveal(reconcileRps(chooseRps(start(), 1, 1, "paper", time + 1), time + 30_000));
@@ -77,7 +112,7 @@ test("late choices cannot sneak past the round deadline", () => {
   assert.throws(() => chooseRps(state, 1, 1, "scissors", time + 30_000), /already locked|ended|round/);
 });
 test("match deadlines and forfeits are authoritative", () => {
-  assert.equal(reconcileRps(start(), time + 180_000).phase, "finished");
+  assert.equal(reconcileRps(start(), time + rpsRules.matchSeconds * 1000).phase, "finished");
   const forfeited = forfeitRps(start(), 0);
   assert.equal(forfeited.winner, 1);
   assert.deepEqual(forfeitRps(forfeited, 1), forfeited);
@@ -93,9 +128,10 @@ test("countdown choices are immutable, repeated locks do not restart it, and res
 });
 
 test("locked moves settle after a countdown crossing the match deadline", () => {
-  const initial = { ...start(), roundEndsAt: new Date(time + 180_000).toISOString() };
-  const state = chooseRps(chooseRps(initial, 0, 1, "rock", time + 179_000), 1, 1, "scissors", time + 179_001);
-  assert.equal(reconcileRps(state, time + 180_000).phase, "countdown");
+  const end = time + rpsRules.matchSeconds * 1000;
+  const initial = { ...start(), roundEndsAt: new Date(end).toISOString() };
+  const state = chooseRps(chooseRps(initial, 0, 1, "rock", end - 1000), 1, 1, "scissors", end - 999);
+  assert.equal(reconcileRps(state, end).phase, "countdown");
   const resolved = reveal(state);
   assert.equal(resolved.phase, "finished");
   assert.deepEqual(resolved.scores, [1, 0]);
@@ -120,6 +156,18 @@ test("game endpoints and service protect ownership, concurrency, origin and pers
   assert.match(route, /getCurrentUser/);
   assert.match(route, /appOrigin/);
   assert.match(route, /consumeRateLimit/);
+});
+
+test("RPS hand selection submits the clicked choice directly without an extra lock button", () => {
+  const game = readFileSync(new URL("../src/app/games/rock-paper-scissors/[matchId]/rps-game.tsx", import.meta.url), "utf8");
+  assert.match(game, /onClick=\{\(\) => void action\("choose", choice\)\}/);
+  assert.match(game, /if \(busy\.current\) return/);
+  assert.match(game, /choice: choice \?\? null/);
+  assert.match(game, /disabled=\{!choosing \|\| locked \|\| pending\}/);
+  assert.match(game, /setSubmittingChoice\(null\)/);
+  assert.doesNotMatch(game, /setSelection|Lock in<\/Button>/);
+  assert.equal(rpsRules.winsRequired, 3);
+  assert.equal(rpsRules.matchSeconds, 300);
 });
 test("RPS art is bundled original SVG with no external resources", () => {
   for (const name of ["rock", "paper", "scissors", "versus", "hidden", "rave-wars"]) {

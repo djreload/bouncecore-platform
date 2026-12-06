@@ -10,9 +10,10 @@ Recipients receive an in-site notification, preference-aware mobile push and the
 
 ## Rock, Paper, Scissors
 
-- First to two wins. Ties replay; at most nine rounds.
-- Both users choose independently and explicitly lock in. Once both lock in (or a round expires), closed-fist hands shake through a three-second Rock / Paper / Scissors countdown. Opponent choices, round results and points remain hidden server-side until the countdown ends, including the match-winning round.
-- Round timer: 30 seconds. Match limit: three minutes. Invitation expiry: five minutes.
+- Best of five: first to three wins. Ties replay without counting as deciding rounds; the former nine-round cutoff no longer ends a tied match early.
+- Choosing a hand locks and submits it immediately, with no separate confirmation button. Duplicate taps are guarded while the request is pending, and the server still enforces immutable/idempotent choices. A failed request allows retry; reconnecting restores any choice that was already accepted by the server.
+- Once both lock in (or a round expires), closed-fist hands shake through a three-second Rock / Paper / Scissors countdown. Opponent choices, round results and points remain hidden server-side until the countdown ends, including the match-winning round.
+- Round timer: 30 seconds. Match limit: five minutes to accommodate five deciding rounds and ties. Invitation expiry: five minutes.
 - A locked-in player wins a round if the opponent times out. If neither chooses, the match ends using the current score. Forfeiting awards the match to the opponent.
 - A result remains visible for ten seconds before returning to live; Keep results open cancels the return. Scores/history are saved and recent personal matches appear on the RPS page.
 - No new music, advertising, cookies, external assets or star charges are introduced. Mobile play uses ordinary touch buttons, not the Rave War native-control overlay. Next client navigation preserves the existing persistent livestream player.

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 const availableGames = [
   {
-    description: "Challenge an online player, lock in a secret choice and be first to two wins.",
+    description: "Challenge an online player to a best-of-five match. Choose a hand to lock it in; first to three wins.",
     href: "/games/rock-paper-scissors",
     icon: Gamepad2,
     image: "/games/rps/versus.svg",

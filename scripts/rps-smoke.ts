@@ -58,10 +58,15 @@ try {
   assert.equal(next.state.round, 2);
   await assert.rejects(updateRpsMatch(match.id, "one", "choose", "rock", 1), /round/);
   await Promise.all([updateRpsMatch(match.id, "one", "choose", "paper", 2), updateRpsMatch(match.id, "two", "choose", "rock", 2)]);
+  const second = await pastCountdown(match.id);
+  assert.equal(second.status, "active");
+  assert.deepEqual(second.state.scores, [2, 0]);
+  await pastReveal(match.id);
+  await Promise.all([updateRpsMatch(match.id, "one", "choose", "scissors", 3), updateRpsMatch(match.id, "two", "choose", "paper", 3)]);
   await pastCountdown(match.id);
   const finished = (await updateRpsMatch(match.id, "one", "read"))!;
   assert.equal(finished.status, "finished");
-  assert.deepEqual(finished.state.scores, [2, 0]);
+  assert.deepEqual(finished.state.scores, [3, 0]);
   assert.equal(finished.state.winner, 0);
   assert.equal(await prisma.chatMessage.count({ where: { mediaSourceId: match.id, body: { contains: "won Rock" } } }), 1);
   assert.equal((await prisma.starWallet.findUniqueOrThrow({ where: { userId: "one" } })).balance, 100);
@@ -82,7 +87,7 @@ try {
   await prisma.rpsMatch.update({ where: { id: inactive.id }, data: { state: { ...(record.state as unknown as RpsState), roundEndsAt: new Date(Date.now() - 100).toISOString() } } });
   await reconcileRpsMatches();
   assert.equal((await updateRpsMatch(inactive.id, "one", "read"))!.status, "finished");
-  assert.equal(rpsRules.winsRequired, 2);
+  assert.equal(rpsRules.winsRequired, 3);
   await prisma.user.delete({ where: { id: "one" } });
   assert.equal(await prisma.rpsMatch.count(), 0);
   console.log("PASS: decline, invitation expiry, worker inactivity reconciliation and account-deletion cascade");

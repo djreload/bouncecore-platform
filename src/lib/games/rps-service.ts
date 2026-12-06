@@ -58,7 +58,7 @@ export async function createRpsChallenge(roomId: string, challengerId: string, t
     if (recent) throw new Error("Wait a few seconds before sending another challenge.");
     const match = await transaction.rpsMatch.create({ data: { roomId, challengerId, targetId, challengerDisplayName: challenger.displayName, targetDisplayName: target.displayName, state: jsonState(createRpsState()), expiresAt: new Date(now.getTime() + rpsRules.inviteSeconds * 1000) }, include: includeRoom });
     await toast(transaction, match, `${challenger.displayName} challenged ${target.displayName} to Rock, Paper, Scissors.`, challengerId);
-    const notification = await transaction.notification.create({ data: { userId: targetId, type: "chat.game.challenge", title: `${challenger.displayName} challenged you to Rock, Paper, Scissors`, body: "First to two wins. Free to play. Accept or decline your invitation.", actionUrl: gameChallengeHref("rock-paper-scissors", match.id), dedupeKey: `chat.game.challenge:${match.id}:${targetId}` }, select: { id: true } });
+    const notification = await transaction.notification.create({ data: { userId: targetId, type: "chat.game.challenge", title: `${challenger.displayName} challenged you to Rock, Paper, Scissors`, body: "Best of five: first to three wins. Free to play. Accept or decline your invitation.", actionUrl: gameChallengeHref("rock-paper-scissors", match.id), dedupeKey: `chat.game.challenge:${match.id}:${targetId}` }, select: { id: true } });
     return { match, notification };
   });
   await publishChatRoomChanged(roomId);

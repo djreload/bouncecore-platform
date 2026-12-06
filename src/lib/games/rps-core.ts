@@ -2,7 +2,7 @@ import { adjudicateRps, type RpsChoice } from "./rps-adjudicator";
 export type { RpsChoice } from "./rps-adjudicator";
 
 export const rpsChoices = ["rock", "paper", "scissors"] as const;
-export const rpsRules = { winsRequired: 2, roundSeconds: 30, matchSeconds: 180, inviteSeconds: 300, countdownMs: 3000, revealMs: 2500, maxRounds: 9 } as const;
+export const rpsRules = { winsRequired: 3, roundSeconds: 30, matchSeconds: 300, inviteSeconds: 300, countdownMs: 3000, revealMs: 2500 } as const;
 export type RpsRound = { number: number; choices: [RpsChoice | null, RpsChoice | null]; winner: 0 | 1 | null; message: string };
 export type RpsState = {
   version: 1;
@@ -51,8 +51,7 @@ function resolveRound(state: RpsState, now: number): RpsState {
   const scores: [number, number] = [...state.scores];
   if (result.winner !== null) scores[result.winner]++;
   const next: RpsState = { ...state, scores, rounds: [...state.rounds, { number: state.round, choices: [...state.choices], ...result }], phase: "reveal", countdownEndsAt: null, revealEndsAt: deadline(now, rpsRules.revealMs / 1000), revision: state.revision + 1 };
-  if (scores.some((score) => score >= rpsRules.winsRequired)) return finish(next, scoreWinner(scores), "First to two wins");
-  if (next.rounds.length >= rpsRules.maxRounds) return finish(next, scoreWinner(scores), "Round limit reached");
+  if (scores.some((score) => score >= rpsRules.winsRequired)) return finish(next, scoreWinner(scores), "Best of five: first to three wins");
   return next;
 }
 
