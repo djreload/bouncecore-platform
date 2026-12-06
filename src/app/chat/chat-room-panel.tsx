@@ -1,4 +1,5 @@
 "use client";
+import { sheepThrowSentEvent, type SheepThrowGroupReceipt } from "@/lib/chat/sheep-throw-compose";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -503,6 +504,17 @@ export function ChatRoomPanel({
   const [localStarBalance, setLocalStarBalance] = useState(currentStarBalance);
   const [localSheepFreeThrowAvailable, setLocalSheepFreeThrowAvailable] = useState(sheepFreeThrowAvailable);
   const [sheepCooldownRemaining, setSheepCooldownRemaining] = useState(sheepRemainingCooldownSeconds);
+  useEffect(() => {
+    function handleThrowsSent(event: Event) {
+      const receipt = (event as CustomEvent<SheepThrowGroupReceipt>).detail;
+      if (!receipt || !Number.isFinite(receipt.balance) || !Number.isFinite(receipt.cooldownSeconds)) return;
+      setLocalStarBalance(receipt.balance);
+      setLocalSheepFreeThrowAvailable(false);
+      setSheepCooldownRemaining(receipt.cooldownSeconds);
+    }
+    window.addEventListener(sheepThrowSentEvent, handleThrowsSent);
+    return () => window.removeEventListener(sheepThrowSentEvent, handleThrowsSent);
+  }, []);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const messagesViewportRef = useRef<HTMLDivElement>(null);

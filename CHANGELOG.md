@@ -1,5 +1,7 @@
 # Changelog
 
+- Added Supporter/VIP Throw buttons to the mobile online-user list and a compact throwable picker with searchable multi-recipient selection, total star cost, one-free-throw credit, cooldown feedback, and an atomic all-or-nothing send that rechecks every recipient's active session before charging.
+
 - Simplified YouTube and Facebook restream destinations to manual server URLs and hidden stream keys. Removed OAuth connections and broadcast API automation so saved keys alone drive both independent relays, including during an active stream.
 - Fixed mobile online-user-list scrolling hiding the live video while audio kept playing: persistent video now moves into the background only on confirmed same-tab link clicks, with downloads and new-tab actions excluded.
 

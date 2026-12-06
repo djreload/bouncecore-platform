@@ -14,6 +14,7 @@ import { getPublicMenuNavigation, getSiteThemeStyle } from "@/lib/admin/site-des
 import { getPublicSiteSettings, type SiteSettings } from "@/lib/admin/site-settings-service";
 import type { RoleDisplayNameMap } from "@/lib/auth/role-display";
 import { getCurrentUser } from "@/lib/auth/session";
+import { hasRole } from "@/lib/auth/rbac";
 import { accountDeletionHref, privacyRequestsHref } from "@/lib/privacy/privacy-config";
 
 type PublicShellProps = {
@@ -90,6 +91,7 @@ export async function PublicShell({ children, hideFooterOnMobile = false, mobile
           </div>
           <div className="ml-auto lg:hidden">
             <PublicMobileMenu
+              currentUserCanThrow={hasRole(user, "supporter")}
               currentUserId={user?.id ?? null}
               isSignedIn={signedIn}
               items={visibleNavigationItems}

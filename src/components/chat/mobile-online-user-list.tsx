@@ -2,13 +2,16 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useCallback, useState } from "react";
 import { MessageSquare, Target, UsersRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { MobileThrowPicker } from "@/components/chat/mobile-throw-picker";
 import type { PublicChatPresenceUserRow } from "@/app/chat/state";
 import { roleBadgeTone, roleDisplayName, visibleRoleBadges, type RoleDisplayNameMap } from "@/lib/auth/role-display";
 import { cn } from "@/lib/utils";
 
 type MobileOnlineUserListProps = {
+  canThrow?: boolean;
   currentUserId?: string | null;
   onNavigate?: () => void;
   roleDisplayLabels?: RoleDisplayNameMap;
@@ -33,10 +36,12 @@ function formatPresenceLastActive(value: string) {
   );
 }
 
-export function MobileOnlineUserList({ currentUserId = null, onNavigate, roleDisplayLabels, users }: MobileOnlineUserListProps) {
+export function MobileOnlineUserList({ canThrow = false, currentUserId = null, onNavigate, roleDisplayLabels, users }: MobileOnlineUserListProps) {
+  const [throwTarget, setThrowTarget] = useState<{ userId?: string } | null>(null);
+  const closeThrowPicker = useCallback(() => setThrowTarget(null), []);
   const onlineCount = users.filter((user) => user.status === "online").length;
 
-  if (!users.length) {
+  if (!users.length && !canThrow) {
     return null;
   }
 
@@ -47,9 +52,14 @@ export function MobileOnlineUserList({ currentUserId = null, onNavigate, roleDis
           <UsersRound className="h-4 w-4 shrink-0 text-bc-electric" aria-hidden="true" />
           <h3 className="truncate text-sm font-black">Online users</h3>
         </div>
-        <span className="shrink-0 text-xs font-semibold text-bc-muted">
-          {onlineCount} online / {Math.max(0, users.length - onlineCount)} away
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-[11px] font-semibold text-bc-muted">{onlineCount} online / {Math.max(0, users.length - onlineCount)} away</span>
+          {canThrow && currentUserId ? (
+            <button className="bc-focus-ring inline-flex min-h-8 items-center gap-1 rounded border border-bc-line bg-bc-panel px-2 text-xs font-semibold text-bc-electric" onClick={() => setThrowTarget({})} type="button">
+              <Target aria-hidden="true" className="h-3.5 w-3.5" /> Throw
+            </button>
+          ) : null}
+        </div>
       </div>
       <div className="mt-3 grid max-h-[38dvh] gap-2 overflow-y-auto overscroll-contain pr-1">
         {users.map((user) => (
@@ -90,18 +100,33 @@ export function MobileOnlineUserList({ currentUserId = null, onNavigate, roleDis
               </div>
             ) : null}
             {currentUserId && user.id !== currentUserId ? (
-              <Link
-                className="bc-focus-ring mt-2 inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-md border border-bc-line bg-bc-ink px-2 text-xs font-semibold text-white transition hover:border-bc-electric/60 hover:text-bc-electric"
-                href={`/account/messages?user=${encodeURIComponent(user.id)}`}
-                onClick={onNavigate}
-              >
-                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                Message
-              </Link>
+              <div className={`mt-2 grid gap-1.5 ${canThrow ? "grid-cols-2" : "grid-cols-1"}`}>
+                <Link
+                  className="bc-focus-ring inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-md border border-bc-line bg-bc-ink px-2 text-xs font-semibold text-white transition hover:border-bc-electric/60 hover:text-bc-electric"
+                  href={`/account/messages?user=${encodeURIComponent(user.id)}`}
+                  onClick={onNavigate}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  Message
+                </Link>
+                {canThrow ? (
+                  <button
+                    aria-label={`Throw at ${user.displayName}`}
+                    className="bc-focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md border border-bc-line bg-bc-ink px-2 text-xs font-semibold text-bc-electric disabled:opacity-40"
+                    disabled={user.status !== "online"}
+                    onClick={() => setThrowTarget({ userId: user.id })}
+                    title={user.status === "online" ? `Choose what to throw at ${user.displayName}` : "User must be online and active."}
+                    type="button"
+                  >
+                    <Target aria-hidden="true" className="h-3.5 w-3.5" /> Throw
+                  </button>
+                ) : null}
+              </div>
             ) : null}
           </article>
         ))}
       </div>
+      {throwTarget && currentUserId ? <MobileThrowPicker currentUserId={currentUserId} initialTargetUserId={throwTarget.userId} onClose={closeThrowPicker} users={users} /> : null}
     </section>
   );
 }

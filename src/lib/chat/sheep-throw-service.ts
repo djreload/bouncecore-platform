@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { writeAuditLog } from "@/lib/auth/audit";
 import { normalizeRoles } from "@/lib/auth/role-normalize";
 import { hasPermission, hasRole } from "@/lib/auth/rbac";
@@ -17,6 +18,7 @@ import {
   type SheepThrowSettingsInput
 } from "@/lib/chat/sheep-throw-settings";
 import { prisma } from "@/lib/db/prisma";
+import { normalizeSheepThrowRecipients, sheepThrowGroupCost } from "@/lib/chat/sheep-throw-batch-core";
 
 const sheepThrowSettingsKey = "chat.sheep_throw";
 const sheepThrowRetentionMs = 24 * 60 * 60 * 1000;
@@ -144,12 +146,17 @@ async function hasUsedFreeSheepThrowInCurrentStream(userId: string) {
   return throwCount > 0;
 }
 
-async function resolveActiveTargetUser(throwerId: string, targetUserId: string, targetMessageId: string | null) {
+async function resolveActiveTargetUser(
+  throwerId: string,
+  targetUserId: string,
+  targetMessageId: string | null,
+  db: Prisma.TransactionClient = prisma
+) {
   if (targetUserId === throwerId) {
     throw new Error("Choose someone else to throw at.");
   }
 
-  const target = await prisma.user.findUnique({
+  const target = await db.user.findUnique({
     where: {
       id: targetUserId
     },
@@ -165,7 +172,7 @@ async function resolveActiveTargetUser(throwerId: string, targetUserId: string, 
     throw new Error("That chat user is not available for sheep throws.");
   }
 
-  const activeTargetSession = await prisma.authSession.findFirst({
+  const activeTargetSession = await db.authSession.findFirst({
     where: {
       expiresAt: {
         gt: new Date()
@@ -196,12 +203,13 @@ async function resolveTarget(
   roomId: string,
   throwerId: string,
   messageId?: string | null,
-  targetUserIdInput?: string | null
+  targetUserIdInput?: string | null,
+  db: Prisma.TransactionClient = prisma
 ) {
   const normalizedMessageId = messageId?.trim();
 
   if (normalizedMessageId) {
-    const message = await prisma.chatMessage.findFirst({
+    const message = await db.chatMessage.findFirst({
       where: {
         deletedAt: null,
         id: normalizedMessageId,
@@ -221,7 +229,7 @@ async function resolveTarget(
       throw new Error("Choose a signed-in chat user to throw at.");
     }
 
-    return resolveActiveTargetUser(throwerId, message.userId, message.id);
+    return resolveActiveTargetUser(throwerId, message.userId, message.id, db);
   }
 
   const normalizedTargetUserId = targetUserIdInput?.trim();
@@ -230,7 +238,7 @@ async function resolveTarget(
     throw new Error("Choose a chat user to throw at.");
   }
 
-  return resolveActiveTargetUser(throwerId, normalizedTargetUserId, null);
+  return resolveActiveTargetUser(throwerId, normalizedTargetUserId, null, db);
 }
 
 export async function getSheepThrowSettings() {
@@ -314,15 +322,15 @@ export async function getChatSheepThrowReadiness(
   };
 }
 
-export async function createChatSheepThrow(
+type SheepThrowRecipient = { targetUserId?: string | null; targetMessageId?: string | null };
+
+async function createSheepThrowGroup(
   roomId: string,
   throwerId: string,
-  targetMessageId?: string | null,
-  spriteId?: string | null,
-  targetUserId?: string | null
+  recipients: SheepThrowRecipient[],
+  spriteId?: string | null
 ) {
   await pruneExpiredSheepThrows();
-
   const settings = await getSheepThrowSettings();
   const sprite = getSheepThrowSprite(settings, spriteId);
 
@@ -330,159 +338,160 @@ export async function createChatSheepThrow(
     throw new Error("Sheep throws are currently disabled.");
   }
 
-  const [throwContext, latestThrow] = await Promise.all([
-    assertUserCanThrowSheep(throwerId, roomId),
-    prisma.chatSheepThrow.findFirst({
-      where: {
-        throwerId
-      },
-      orderBy: {
-        createdAt: "desc"
-      },
-      select: {
-        createdAt: true
-      }
-    })
-  ]);
-  const remainingSeconds = remainingSheepThrowCooldownSeconds(latestThrow?.createdAt, settings.cooldownSeconds);
-
-  if (remainingSeconds > 0) {
-    throw new Error(`Sheep throw cooldown is active. Wait ${remainingSeconds} more second${remainingSeconds === 1 ? "" : "s"}.`);
+  if (spriteId?.trim() && sprite.id !== spriteId.trim()) {
+    throw new Error("Choose an available throwable.");
   }
 
-  const target = await resolveTarget(roomId, throwerId, targetMessageId, targetUserId);
+  const throwContext = await assertUserCanThrowSheep(throwerId, roomId);
   const result = await prisma.$transaction(async (tx) => {
+    // Serialize single and group throws before checking cooldown, free entitlement, or wallet.
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${throwerId} FOR UPDATE`;
+    const latestThrow = await tx.chatSheepThrow.findFirst({
+      where: { throwerId },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true }
+    });
+    const remainingSeconds = remainingSheepThrowCooldownSeconds(latestThrow?.createdAt, settings.cooldownSeconds);
+
+    if (remainingSeconds > 0) {
+      throw new Error(`Sheep throw cooldown is active. Wait ${remainingSeconds} more second${remainingSeconds === 1 ? "" : "s"}.`);
+    }
+
+    // Every target must still be active before any debit or delivery is created.
+    const targets = await Promise.all(recipients.map((recipient) =>
+      resolveTarget(roomId, throwerId, recipient.targetMessageId, recipient.targetUserId, tx)
+    ));
     const activeStreamSession = await tx.streamSession.findFirst({
-      where: {
-        endedAt: null
-      },
-      orderBy: {
-        startedAt: "desc"
-      },
-      select: {
-        id: true,
-        startedAt: true
-      }
+      where: { endedAt: null },
+      orderBy: { startedAt: "desc" },
+      select: { id: true, startedAt: true }
     });
     const priorStreamThrowCount = activeStreamSession
       ? await tx.chatSheepThrow.count({
-          where: {
-            createdAt: {
-              gte: activeStreamSession.startedAt
-            },
-            throwerId
-          }
+          where: { createdAt: { gte: activeStreamSession.startedAt }, throwerId }
         })
       : 1;
     const freeThrowApplied = Boolean(activeStreamSession && priorStreamThrowCount === 0);
-    const costStars = freeThrowApplied ? 0 : settings.costStars;
+    const costStars = sheepThrowGroupCost(targets.length, settings.costStars, freeThrowApplied);
+    const wallet = await tx.starWallet.upsert({
+      where: { userId: throwerId },
+      update: {},
+      create: { balance: 0, userId: throwerId }
+    });
+
+    if (wallet.balance < costStars) {
+      throw new Error(`You need ${costStars.toLocaleString("en-GB")} stars for all ${targets.length} recipient${targets.length === 1 ? "" : "s"}.`);
+    }
 
     if (costStars > 0) {
-      const wallet = await tx.starWallet.upsert({
-        where: {
-          userId: throwerId
-        },
-        update: {},
-        create: {
-          balance: 0,
-          userId: throwerId
-        }
-      });
-
-      if (wallet.balance < costStars) {
-        throw new Error(`You need ${costStars.toLocaleString("en-GB")} stars to throw sheep.`);
-      }
-
       const updatedWallet = await tx.starWallet.updateMany({
-        where: {
-          id: wallet.id,
-          balance: {
-            gte: costStars
-          }
-        },
-        data: {
-          balance: {
-            decrement: costStars
-          }
-        }
+        where: { id: wallet.id, balance: { gte: costStars } },
+        data: { balance: { decrement: costStars } }
       });
 
       if (updatedWallet.count !== 1) {
-        throw new Error(`You need ${costStars.toLocaleString("en-GB")} stars to throw sheep.`);
+        throw new Error(`You need ${costStars.toLocaleString("en-GB")} stars for this throw.`);
       }
     }
 
-    const toastMessage = await tx.chatMessage.create({
-      data: {
-        body: formatSheepThrowToast(throwContext.throwerDisplayName, target.targetDisplayName, sprite.label),
-        kind: "sheep",
-        mediaAlt: sprite.label,
-        mediaSource: "throw-sprite",
-        mediaSourceId: sprite.id,
-        roomId,
-        userId: throwerId
-      }
-    });
-    const sheepThrow = await tx.chatSheepThrow.create({
-      data: {
-        roomId,
-        spriteId: sprite.id,
-        throwerId,
-        targetDisplayName: target.targetDisplayName,
-        targetMessageId: target.targetMessageId,
-        targetUserId: target.targetUserId
-      }
-    });
+    const throws = [];
 
+    for (const target of targets) {
+      const toastMessage = await tx.chatMessage.create({
+        data: {
+          body: formatSheepThrowToast(throwContext.throwerDisplayName, target.targetDisplayName, sprite.label),
+          kind: "sheep",
+          mediaAlt: sprite.label,
+          mediaSource: "throw-sprite",
+          mediaSourceId: sprite.id,
+          roomId,
+          userId: throwerId
+        }
+      });
+      const sheepThrow = await tx.chatSheepThrow.create({
+        data: {
+          roomId,
+          spriteId: sprite.id,
+          throwerId,
+          targetDisplayName: target.targetDisplayName,
+          targetMessageId: target.targetMessageId,
+          targetUserId: target.targetUserId
+        }
+      });
+      throws.push({ sheepThrow, target, toastMessage });
+    }
+
+    const finalWallet = await tx.starWallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
     return {
+      balance: finalWallet.balance,
       costStars,
       freeThrowApplied,
-      sheepThrow,
-      toastMessage
+      throws
     };
-  });
+  }, { maxWait: 10_000, timeout: 20_000 });
 
-  await writeAuditLog({
-    actorId: throwerId,
-    action: "chat.sheep_throw.create",
-    target: `chat-sheep-throw:${result.sheepThrow.id}`,
-    severity: "info",
-    metadata: {
-      roomSlug: throwContext.room.slug,
-      costStars: result.costStars,
-      freeThrowApplied: result.freeThrowApplied,
-      spriteId: sprite.id,
-      spriteLabel: sprite.label,
-      toastMessageId: result.toastMessage.id,
-      targetDisplayName: target.targetDisplayName,
-      targetMessageId: target.targetMessageId,
-      targetUserId: target.targetUserId
-    }
-  });
-  await queueChatSheepThrowNotification({
-    messageId: result.toastMessage.id,
-    roomSlug: throwContext.room.slug,
-    sheepThrowId: result.sheepThrow.id,
-    spriteLabel: sprite.label,
-    targetUserId: target.targetUserId,
-    throwerDisplayName: throwContext.throwerDisplayName,
-    throwerUserId: throwerId
-  }).catch((error) =>
-    writeAuditLog({
-      action: "chat.sheep_throw.notification.queue_failed",
-      actorId: throwerId,
-      metadata: {
-        error: error instanceof Error ? error.message : "Sheep throw notification queue failed.",
+  // A failed notification or audit write must not turn a committed paid throw into a retry.
+  const followUps = await Promise.allSettled([
+    ...result.throws.map(async ({ sheepThrow, target, toastMessage }, index) => {
+      await writeAuditLog({
+        actorId: throwerId,
+        action: "chat.sheep_throw.create",
+        target: `chat-sheep-throw:${sheepThrow.id}`,
+        severity: "info",
+        metadata: {
+          roomSlug: throwContext.room.slug,
+          costStars: result.freeThrowApplied && index === 0 ? 0 : settings.costStars,
+          freeThrowApplied: result.freeThrowApplied && index === 0,
+          groupSize: result.throws.length,
+          spriteId: sprite.id,
+          spriteLabel: sprite.label,
+          toastMessageId: toastMessage.id,
+          targetUserId: target.targetUserId
+        }
+      });
+    }),
+    ...result.throws.map(({ sheepThrow, target, toastMessage }) =>
+      queueChatSheepThrowNotification({
+        messageId: toastMessage.id,
         roomSlug: throwContext.room.slug,
-        targetUserId: target.targetUserId
-      },
-      severity: "warning",
-      target: `chat-sheep-throw:${result.sheepThrow.id}`
-    })
-  );
-  await publishChatRoomChanged(roomId, result.toastMessage.id);
+        sheepThrowId: sheepThrow.id,
+        spriteLabel: sprite.label,
+        targetUserId: target.targetUserId,
+        throwerDisplayName: throwContext.throwerDisplayName,
+        throwerUserId: throwerId
+      })
+    ),
+    publishChatRoomChanged(roomId, result.throws.at(-1)?.toastMessage.id)
+  ]);
 
-  return result.sheepThrow;
+  for (const followUp of followUps) {
+    if (followUp.status === "rejected") {
+      console.error("Sheep throw follow-up failed", followUp.reason instanceof Error ? followUp.reason.message : "Unknown error");
+    }
+  }
+
+  return { ...result, cooldownSeconds: settings.cooldownSeconds };
+}
+
+export async function createChatSheepThrow(
+  roomId: string,
+  throwerId: string,
+  targetMessageId?: string | null,
+  spriteId?: string | null,
+  targetUserId?: string | null
+) {
+  const result = await createSheepThrowGroup(roomId, throwerId, [{ targetMessageId, targetUserId }], spriteId);
+  return result.throws[0].sheepThrow;
+}
+
+export async function createChatSheepThrowBatch(
+  roomId: string,
+  throwerId: string,
+  targetUserIds: unknown,
+  spriteId?: string | null
+) {
+  const recipientIds = normalizeSheepThrowRecipients(targetUserIds, throwerId);
+  return createSheepThrowGroup(roomId, throwerId, recipientIds.map((targetUserId) => ({ targetUserId })), spriteId);
 }
 
 export async function getChatSheepThrowOverlayData(targetUserId?: string | null): Promise<ChatSheepThrowOverlayData> {
