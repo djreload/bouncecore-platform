@@ -8,7 +8,8 @@ import {
   mergeRestreamSettingsInput,
   restreamProviderForSlot,
   restreamTargetSlotValue,
-  toAdminRestreamSettings
+  toAdminRestreamSettings,
+  validateManualRestreamSettings
 } from "../src/lib/stream/restream-settings.ts";
 
 test("restream target slots accept only the two isolated outputs", () => {
@@ -136,4 +137,47 @@ test("admin restream settings never expose the saved stream key", () => {
       targetHost: "live-api-s.facebook.com"
     }
   );
+});
+
+test("both manual destinations validate URLs and require a separate key before enabling", () => {
+  for (const provider of ["youtube", "facebook"]) {
+    const settings = {
+      ...defaultRestreamSettings,
+      enabled: true,
+      provider,
+      serverUrl: provider === "youtube" ? "rtmps://a.rtmps.youtube.com/live2" : "rtmps://live-api-s.facebook.com:443/rtmp/",
+      streamKey: "saved-key"
+    };
+    assert.doesNotThrow(() => validateManualRestreamSettings(settings));
+    assert.throws(() => validateManualRestreamSettings({ ...settings, streamKey: "" }), /server URL and stream key/);
+    assert.throws(() => validateManualRestreamSettings({ ...settings, serverUrl: "" }), /server URL and stream key/);
+    assert.throws(() => validateManualRestreamSettings({ ...settings, serverUrl: "file:///private/target" }), /RTMP or RTMPS/);
+    assert.doesNotThrow(() => validateManualRestreamSettings({ ...settings, enabled: false, streamKey: "" }));
+    assert.equal(buildRestreamTargetUrl(settings).endsWith("/saved-key"), true);
+  }
+});
+
+test("clearing a saved key requires disabling its manual destination", () => {
+  const settings = mergeRestreamSettingsInput({
+    enabled: true,
+    label: "Facebook",
+    provider: "facebook",
+    serverUrl: "rtmps://live-api-s.facebook.com:443/rtmp/",
+    clearStreamKey: true
+  }, { ...defaultRestreamSettings, streamKey: "saved-key" });
+  assert.equal(settings.streamKey, "");
+  assert.throws(() => validateManualRestreamSettings(settings), /Disable the destination/);
+  assert.doesNotThrow(() => validateManualRestreamSettings({ ...settings, enabled: false }));
+});
+
+test("manual relay destinations ignore legacy OAuth connections and never call broadcast APIs", () => {
+  const settingsService = readFileSync(join(process.cwd(), "src/lib/stream/restream-settings-service.ts"), "utf8");
+  const syncService = readFileSync(join(process.cwd(), "src/lib/stream/stream-session-sync-service.ts"), "utf8");
+  const admin = readFileSync(join(process.cwd(), "src/app/admin/stream/manual-restream-outputs.tsx"), "utf8");
+  assert.match(settingsService, /return buildRestreamTargetUrl\(settings\)/);
+  assert.doesNotMatch(settingsService + syncService, /facebook-restream|youtube-restream|getActiveFacebookRestreamTargetUrl|syncFacebookRestreams|syncPublicYouTubeRestreams|finishFacebookRestreams/);
+  assert.match(admin, /name="serverUrl"/);
+  assert.match(admin, /name="streamKey"/);
+  assert.match(admin, /type="password"/);
+  assert.doesNotMatch(admin, /\/connect|OAuth|configurationId|facebookPageId|broadcastTitle|broadcastDescription/);
 });

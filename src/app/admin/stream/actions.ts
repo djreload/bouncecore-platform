@@ -15,14 +15,6 @@ import {
   restreamTargetSlotValue,
   type RestreamTargetSlot
 } from "@/lib/stream/restream-settings";
-import {
-  disconnectYouTubeRestream,
-  updateYouTubeOAuthCredentials
-} from "@/lib/stream/youtube-restream-oauth";
-import {
-  disconnectFacebookRestream,
-  updateFacebookOAuthCredentials
-} from "@/lib/stream/facebook-restream-oauth";
 import { updateStreamPlaybackSettings } from "@/lib/stream/stream-playback-settings-service";
 import { ensureDefaultStreamProfiles, updateStreamProfile } from "@/lib/stream/stream-profile-service";
 import { streamStatusOptions, type ChannelStatus } from "@/lib/stream/stream-status";
@@ -90,32 +82,12 @@ function streamProfileInput(formData: FormData) {
 
 function restreamSettingsInput(formData: FormData, slot: RestreamTargetSlot) {
   return {
-    broadcastDescription: formString(formData, "broadcastDescription"),
-    broadcastTitle: formString(formData, "broadcastTitle"),
     clearStreamKey: formBoolean(formData, "clearStreamKey"),
     enabled: formBoolean(formData, "enabled"),
-    facebookPageId: formString(formData, "facebookPageId"),
     label: formString(formData, "label"),
     provider: restreamProviderForSlot(slot),
     serverUrl: formString(formData, "serverUrl"),
     streamKey: formString(formData, "streamKey")
-  };
-}
-
-function facebookOAuthCredentialsInput(formData: FormData) {
-  return {
-    appId: formString(formData, "appId"),
-    appSecret: formString(formData, "appSecret"),
-    clearAppSecret: formBoolean(formData, "clearAppSecret"),
-    configurationId: formString(formData, "configurationId")
-  };
-}
-
-function youtubeOAuthCredentialsInput(formData: FormData) {
-  return {
-    clearClientSecret: formBoolean(formData, "clearClientSecret"),
-    clientId: formString(formData, "clientId"),
-    clientSecret: formString(formData, "clientSecret")
   };
 }
 
@@ -211,48 +183,6 @@ export async function adminStreamAction(
       return {
         status: "success",
         message: `Restream destination ${slot === "primary" ? "1" : "2"} updated.`
-      };
-    }
-
-    if (intent === "update-youtube-oauth") {
-      await updateYouTubeOAuthCredentials(youtubeOAuthCredentialsInput(formData), actor.id);
-      revalidateStreamViews();
-
-      return {
-        status: "success",
-        message: "YouTube OAuth credentials updated."
-      };
-    }
-
-    if (intent === "update-facebook-oauth") {
-      await updateFacebookOAuthCredentials(facebookOAuthCredentialsInput(formData), actor.id);
-      revalidateStreamViews();
-
-      return {
-        status: "success",
-        message: "Meta OAuth credentials updated."
-      };
-    }
-
-    if (intent === "disconnect-facebook") {
-      const slot = restreamTargetSlotValue(formString(formData, "targetSlot"));
-      await disconnectFacebookRestream(slot, actor.id);
-      revalidateStreamViews();
-
-      return {
-        status: "success",
-        message: `Facebook destination ${slot === "primary" ? "1" : "2"} disconnected.`
-      };
-    }
-
-    if (intent === "disconnect-youtube") {
-      const slot = restreamTargetSlotValue(formString(formData, "targetSlot"));
-      await disconnectYouTubeRestream(slot, actor.id);
-      revalidateStreamViews();
-
-      return {
-        status: "success",
-        message: `YouTube destination ${slot === "primary" ? "1" : "2"} disconnected.`
       };
     }
 

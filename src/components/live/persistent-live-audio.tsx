@@ -28,6 +28,7 @@ import {
 } from "@/components/live/live-audio-focus";
 import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
 import { subscribeToLiveStatus, type LiveStatusPayload } from "@/components/live/live-status-client";
+import { shouldParkLiveVideoForNavigation } from "@/components/live/live-video-navigation";
 import { reconnectDelayMs } from "@/lib/realtime/reconnect";
 import { isBouncecoreAndroidRuntime } from "@/lib/runtime/mobile-app-runtime";
 import { defaultStreamPlaybackSettings } from "@/lib/stream/stream-playback-settings";
@@ -467,7 +468,7 @@ export function PersistentLiveAudio() {
   }, [canPlay, parkVideo, pathname, updateVideoPlacement]);
 
   useEffect(() => {
-    function sameSiteNavigationAwayFromLive(event: Event) {
+    function sameSiteNavigationAwayFromLive(event: MouseEvent) {
       const target = event.target;
 
       if (!(target instanceof Element)) {
@@ -480,25 +481,20 @@ export function PersistentLiveAudio() {
         return false;
       }
 
-      try {
-        const url = new URL(anchor.href);
-
-        return url.origin === window.location.origin && url.pathname !== "/live";
-      } catch {
-        return false;
-      }
+      return shouldParkLiveVideoForNavigation(event, anchor, window.location.href);
     }
 
-    function parkBeforeNavigation(event: Event) {
+    function parkBeforeNavigation(event: MouseEvent) {
       if (sameSiteNavigationAwayFromLive(event)) {
         parkVideo();
       }
     }
 
-    document.addEventListener("pointerdown", parkBeforeNavigation, { capture: true });
+    // Touch scrolling starts with pointerdown on links too; only a click confirms navigation.
+    document.addEventListener("click", parkBeforeNavigation, { capture: true });
 
     return () => {
-      document.removeEventListener("pointerdown", parkBeforeNavigation, { capture: true });
+      document.removeEventListener("click", parkBeforeNavigation, { capture: true });
     };
   }, [parkVideo]);
 

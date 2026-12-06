@@ -200,6 +200,18 @@ export function buildRestreamTargetUrl(settings: RestreamSettings) {
   return parsed.toString();
 }
 
+export function validateManualRestreamSettings(settings: RestreamSettings) {
+  if (!settings.enabled) {
+    return;
+  }
+
+  if (!settings.serverUrl.trim() || !settings.streamKey.trim()) {
+    throw new Error("Enter a server URL and stream key before enabling this destination. Disable the destination before clearing its key.");
+  }
+
+  buildRestreamTargetUrl(settings);
+}
+
 export function toAdminRestreamSettings(settings: RestreamSettings): AdminRestreamSettings {
   let targetHost: string | null = null;
 

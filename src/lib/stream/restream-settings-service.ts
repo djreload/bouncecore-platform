@@ -7,15 +7,10 @@ import {
   restreamProviderForSlot,
   restreamTargetSlots,
   toAdminRestreamSettings,
+  validateManualRestreamSettings,
   type RestreamSettingsInput,
   type RestreamTargetSlot
 } from "@/lib/stream/restream-settings";
-import { getAdminYouTubeRestreamConnection } from "@/lib/stream/youtube-restream-oauth";
-import {
-  getActiveFacebookRestreamTargetUrl,
-  getAdminFacebookRestreamConnection,
-  getFacebookRestreamConnectionRecord
-} from "@/lib/stream/facebook-restream-oauth";
 
 const restreamSettingsKeys: Record<RestreamTargetSlot, string> = {
   primary: "stream.restream_settings",
@@ -42,17 +37,11 @@ export async function getAdminRestreamSettings(slot: RestreamTargetSlot = "prima
 export async function getAdminRestreamTargets() {
   return Promise.all(
     restreamTargetSlots.map(async (slot) => {
-      const [settings, facebookConnection, youtubeConnection] = await Promise.all([
-        getRestreamSettings(slot),
-        getAdminFacebookRestreamConnection(slot),
-        getAdminYouTubeRestreamConnection(slot)
-      ]);
+      const settings = await getRestreamSettings(slot);
 
       return {
         ...toAdminRestreamSettings(settings),
-        facebookConnection,
-        slot,
-        youtubeConnection
+        slot
       };
     })
   );
@@ -60,14 +49,6 @@ export async function getAdminRestreamTargets() {
 
 export async function getRestreamTargetUrl(slot: RestreamTargetSlot = "primary") {
   const settings = await getRestreamSettings(slot);
-
-  if (settings.provider === "facebook") {
-    const connection = await getFacebookRestreamConnectionRecord(slot);
-
-    if (connection) {
-      return getActiveFacebookRestreamTargetUrl(slot);
-    }
-  }
 
   return buildRestreamTargetUrl(settings);
 }
@@ -87,17 +68,7 @@ export async function updateRestreamSettings(
   );
 
   if (settings.enabled) {
-    const connectedFacebookPage = settings.provider === "facebook"
-      ? await getFacebookRestreamConnectionRecord(slot)
-      : null;
-
-    if (!connectedFacebookPage) {
-      try {
-        buildRestreamTargetUrl(settings);
-      } catch (error) {
-        throw new Error(error instanceof Error ? error.message : "Restream target is invalid.");
-      }
-    }
+    validateManualRestreamSettings(settings);
   }
 
   await prisma.appSetting.upsert({

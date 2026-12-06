@@ -175,7 +175,7 @@ Adaptive HLS transcoder:
 docker compose -f docker-compose.instance.yml --env-file .env.instance --profile stream-core --profile media-gateway --profile transcoder up -d stream-core media-gateway hls-origin media-transcoder
 ```
 
-Admin -> Stream provides two independent external outputs. Each can target a different YouTube channel, Facebook channel, or custom RTMP/RTMPS service, and either output can be disabled without stopping the other. Both relay workers transcode by default so each outgoing feed has a stable 2 second keyframe interval:
+Admin -> Stream provides two independent manual external outputs: Destination 1 for YouTube and Destination 2 for Facebook. Enter each destination's server URL and stream key. Either output can be disabled without stopping the other. Both relay workers transcode by default so each outgoing feed has a stable 2 second keyframe interval:
 
 ```env
 RESTREAM_TRANSCODE=true
@@ -187,21 +187,9 @@ RESTREAM_VIDEO_BUFSIZE=9000k
 RESTREAM_AUDIO_BITRATE=160k
 ```
 
-For a YouTube output, Bouncecore can also create the YouTube broadcast as **Public** and start it automatically with the local livestream. Enable YouTube Data API v3 in Google Cloud, create an OAuth Web application, and add this authorized redirect URI:
+Copy the URL and key from YouTube Studio or Facebook Live Producer into Admin -> Stream. Saved keys remain hidden; leaving a saved key field blank preserves it. Both relays automatically follow the primary DJ, including handovers and destinations enabled during an existing stream. No Google or Meta OAuth credentials are needed.
 
-```text
-https://bouncecore.example.com/admin/stream/youtube/callback
-```
-
-Save the OAuth client ID and secret under Admin -> Stream, then press `Connect YouTube` for each YouTube destination. Connections are per destination, so two outputs can authorize two different channels. The client secret and channel refresh tokens are encrypted at rest with `PUSH_TOKEN_ENCRYPTION_KEY`. Credentials may instead be supplied through `YOUTUBE_OAUTH_CLIENT_ID` and `YOUTUBE_OAUTH_CLIENT_SECRET`.
-
-For Facebook Page outputs, create a Business type Meta app with Facebook Login for Business and Live Video API access. Create a User access token configuration containing Page assets plus `pages_show_list`, `pages_read_engagement`, and `pages_manage_posts`, then register this exact valid OAuth redirect URI:
-
-```text
-https://bouncecore.example.com/admin/stream/facebook/callback
-```
-
-Save the Meta app ID, secret, and Facebook Login configuration ID under Admin -> Stream, save the destination's Facebook Page ID, then press `Connect Facebook Page`. Bouncecore passes the configuration as `config_id` and does not send Page permissions as direct OAuth scopes. The person signing in must administer that Page, but does not need to own the Bouncecore site account. Bouncecore creates a `LIVE_NOW` Page video for each local stream session, relays to Meta's generated secure RTMPS URL, and ends the Facebook broadcast when the local ingest disconnects. Page tokens and generated ingest URLs are encrypted at rest. `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, and `FACEBOOK_LOGIN_CONFIG_ID` are optional environment alternatives.
+Set the broadcast title, description, visibility, and automatic-start options on YouTube or Facebook. If automatic start is unavailable, press Go live there once its preview appears. See [manual restream setup](docs/RESTREAMING.md) for the complete steps.
 
 Set `RESTREAM_TRANSCODE=false` only if you intentionally want to packet-copy the incoming OBS encoder settings to the external platform.
 

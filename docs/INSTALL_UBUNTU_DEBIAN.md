@@ -362,7 +362,7 @@ Encoder: x264 or hardware H.264
 Output: RTMPS
 ```
 
-External restreaming uses two isolated FFmpeg workers: `media-restreamer` for destination 1 and `media-restreamer-secondary` for destination 2. Configure both under Admin -> Stream with any combination of Facebook Live, YouTube Live, or custom RTMP/RTMPS targets. A target failure or configuration change restarts only its own worker. By default both workers transcode the outgoing feed and force a 2 second keyframe interval so external platforms do not warn about low keyframe rates:
+External restreaming uses two isolated FFmpeg workers: `media-restreamer` for Destination 1 (YouTube) and `media-restreamer-secondary` for Destination 2 (Facebook). Configure their manual server URLs and stream keys under Admin -> Stream. A target failure or configuration change restarts only its own relay process. By default both workers transcode the outgoing feed and force a 2 second keyframe interval so external platforms do not warn about low keyframe rates:
 
 ```env
 RESTREAM_TRANSCODE=true
@@ -376,48 +376,16 @@ RESTREAM_AUDIO_BITRATE=160k
 
 Only set `RESTREAM_TRANSCODE=false` if you want the external restream to copy the incoming OBS encoder exactly. Packet-copy mode can reintroduce Facebook keyframe warnings when the streamer has not set a 2 second keyframe interval.
 
-### Automatic public YouTube broadcasts
+### Manual YouTube and Facebook destinations
 
-An RTMP stream key alone cannot choose a YouTube broadcast's visibility. To make YouTube go live publicly whenever Bouncecore goes live:
+1. Open YouTube Studio -> Create -> Go live -> Stream for YouTube, or Facebook Live Producer -> streaming software for Facebook.
+2. Set the title, description, audience, and public visibility on that platform.
+3. Copy its server URL and stream key into the corresponding destination in Admin -> Stream. Prefer RTMPS for encryption.
+4. Enable and save the destination. A saved key stays hidden, and a blank key field keeps it unchanged. Disable the destination before clearing a saved key.
+5. The relay starts automatically whenever the primary DJ is live, including if you save during an existing show. Both outputs follow DJ handovers.
+6. Enable automatic start on the destination platform if available. Otherwise press Go live there after its preview appears.
 
-1. Open Google Cloud Console and enable **YouTube Data API v3**.
-2. Configure the OAuth consent screen and create an OAuth 2.0 **Web application** client.
-3. Add `https://bouncecore.example.com/admin/stream/youtube/callback` as an exact authorized redirect URI.
-4. Keep `PUSH_TOKEN_ENCRYPTION_KEY` configured. Bouncecore uses it to encrypt Google client and channel refresh secrets.
-5. Save the client ID and secret under Admin -> Stream, or set these environment values and restart the app and worker:
-
-```env
-YOUTUBE_OAUTH_CLIENT_ID="your-web-client-id.apps.googleusercontent.com"
-YOUTUBE_OAUTH_CLIENT_SECRET="your-web-client-secret"
-```
-
-6. Set a restream destination's provider to YouTube and save its RTMPS server URL and stream key.
-7. Press `Connect YouTube` on that destination and authorize the YouTube channel that owns the saved stream key. Repeat for destination 2 if it uses another channel.
-
-For each new Bouncecore live session, the worker creates one public YouTube broadcast, enables automatic start/stop, binds the saved YouTube stream, and requests the live transition after YouTube reports active ingest. Facebook and custom restream destinations are unaffected.
-
-### Automatic Facebook Page broadcasts
-
-Bouncecore can create a new Facebook Page live post and obtain a fresh secure ingest URL whenever the local stream starts:
-
-1. Create a Business type Meta app, add Facebook Login for Business, and enable access to the Live Video API.
-2. Configure the app's privacy policy, data deletion URL, app domain, and production mode as required by Meta.
-3. Add `https://bouncecore.example.com/admin/stream/facebook/callback` as an exact valid OAuth redirect URI.
-4. Create a Facebook Login for Business User access token configuration containing Page assets and `pages_show_list`, `pages_read_engagement`, and `pages_manage_posts`. Copy its Configuration ID.
-5. Request or complete Meta App Review for those permissions when users outside the app's assigned roles will connect Pages.
-6. Keep `PUSH_TOKEN_ENCRYPTION_KEY` configured so Page tokens and generated secure ingest URLs can be encrypted.
-7. Save the Meta app ID, secret, and Configuration ID under Admin -> Stream, or configure:
-
-```env
-FACEBOOK_APP_ID="your-meta-app-id"
-FACEBOOK_APP_SECRET="your-meta-app-secret"
-FACEBOOK_LOGIN_CONFIG_ID="your-facebook-login-for-business-configuration-id"
-```
-
-8. Set the destination provider to Facebook, enter the destination Page ID, enable and save it, then press `Connect Facebook Page`.
-9. Have an administrator of that Facebook Page complete the authorization. This can be a different person from the Bouncecore owner.
-
-At the start of each Bouncecore stream session the worker calls the Page Live Video API with `status=LIVE_NOW`, and its isolated FFmpeg worker starts once the generated `secure_stream_url` is available. On local disconnect Bouncecore ends that LiveVideo as VOD. If no Page OAuth connection exists, an existing manually saved Facebook RTMPS URL and persistent stream key continue to work as before.
+No Google/Meta app credentials, OAuth callback configuration, or Live Video API approval is required. Bouncecore does not create or publish broadcasts through platform APIs. See [manual restream setup](RESTREAMING.md) for more detail.
 
 The public player should read:
 

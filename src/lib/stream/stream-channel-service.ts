@@ -11,8 +11,6 @@ import {
   type StreamProfileSummary
 } from "@/lib/stream/stream-profile-service";
 import { getAdminRestreamTargets } from "@/lib/stream/restream-settings-service";
-import { getAdminYouTubeOAuthCredentials } from "@/lib/stream/youtube-restream-oauth";
-import { getAdminFacebookOAuthCredentials } from "@/lib/stream/facebook-restream-oauth";
 import { getStreamPlaybackSettings } from "@/lib/stream/stream-playback-settings-service";
 import { streamStatusOptions, type ChannelStatus } from "@/lib/stream/stream-status";
 import { getLiveViewerPresenceCount } from "@/lib/presence/live-viewer-presence";
@@ -164,12 +162,10 @@ export async function getAdminStreamControlData() {
 
   const [
     channels,
-    facebookOAuthCredentials,
     playbackSettings,
     provider,
     restreamSettings,
-    streamProfiles,
-    youtubeOAuthCredentials
+    streamProfiles
   ] = await Promise.all([
     prisma.streamChannel.findMany({
       orderBy: {
@@ -186,24 +182,20 @@ export async function getAdminStreamControlData() {
         }
       }
     }),
-    getAdminFacebookOAuthCredentials(),
     getStreamPlaybackSettings(),
     getProviderSnapshot(),
     getAdminRestreamTargets(),
     getStreamProfiles({
       includeDisabled: true
-    }),
-    getAdminYouTubeOAuthCredentials()
+    })
   ]);
 
   return {
     channels: channels.map(toSummary),
-    facebookOAuthCredentials,
     playbackSettings,
     provider,
     restreamSettings,
-    streamProfiles,
-    youtubeOAuthCredentials
+    streamProfiles
   };
 }
 
