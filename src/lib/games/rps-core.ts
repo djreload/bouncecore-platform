@@ -2,7 +2,7 @@ import { adjudicateRps, type RpsChoice } from "./rps-adjudicator";
 export type { RpsChoice } from "./rps-adjudicator";
 
 export const rpsChoices = ["rock", "paper", "scissors"] as const;
-export const rpsRules = { winsRequired: 3, roundSeconds: 30, matchSeconds: 300, inviteSeconds: 300, countdownMs: 3000, revealMs: 2500 } as const;
+export const rpsRules = { winsRequired: 3, roundSeconds: 30, matchSeconds: 300, inviteSeconds: 300, countdownMs: 1250, revealMs: 2500 } as const;
 export type RpsRound = { number: number; choices: [RpsChoice | null, RpsChoice | null]; winner: 0 | 1 | null; message: string };
 export type RpsState = {
   version: 1;
@@ -27,6 +27,11 @@ export function createRpsState(): RpsState {
 export function parseRpsChoice(value: unknown): RpsChoice {
   if (!rpsChoices.includes(value as RpsChoice)) throw new Error("Choose rock, paper or scissors.");
   return value as RpsChoice;
+}
+
+export function rpsCountdownStep(endsAt: string | null | undefined, now: number): number {
+  const remaining = endsAt ? Date.parse(endsAt) - now : 0;
+  return Number.isFinite(remaining) ? Math.min(3, Math.max(0, Math.ceil(remaining * 3 / rpsRules.countdownMs))) : 0;
 }
 
 const deadline = (time: number, seconds: number) => new Date(time + seconds * 1000).toISOString();

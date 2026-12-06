@@ -1,5 +1,7 @@
 # Changelog
 
+- Shortened the Rock, Paper, Scissors hand-shaking reveal countdown to 1.25 seconds, synchronized its three beats and finite animation with the server deadline, and kept the result-reading pause and reduced-motion support unchanged.
+
 - Rock, Paper, Scissors now locks in immediately when a hand is chosen, with no extra confirmation button. Matches are best of five (first to three wins), ties replay, and the match timer allows five minutes while retaining the secret animated reveal.
 
 - Replaced Rock, Paper, Scissors object artwork with original hand gestures and added a server-timed, animated three-second countdown before simultaneous choice/result reveals. Choices and scores remain private through the countdown, including winning rounds, with reduced-motion support and compatibility for existing matches.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { adjudicateRps } from "../src/lib/games/rps-adjudicator.ts";
-import { createRpsState, startRps, chooseRps, reconcileRps, forfeitRps, publicRpsState, parseRpsChoice, rpsChoices, rpsRules } from "../src/lib/games/rps-core.ts";
+import { createRpsState, startRps, chooseRps, reconcileRps, forfeitRps, publicRpsState, parseRpsChoice, rpsChoices, rpsCountdownStep, rpsRules } from "../src/lib/games/rps-core.ts";
 const start = () => startRps(createRpsState(), Date.parse("2026-12-06T12:00:00Z"));
 const time = Date.parse("2026-12-06T12:00:00Z");
 const reveal = (state) => reconcileRps(state, Date.parse(state.countdownEndsAt));
@@ -16,6 +16,21 @@ test("audited RPS engine resolves all nine pairs with symmetric outcomes", () =>
 });
 test("RPS rejects invalid and injectable moves", () => {
   for (const choice of ["lizard", "<script>", {}, null, undefined, "ROCK"]) assert.throws(() => parseRpsChoice(choice));
+});
+
+test("RPS reveals at 1.25 seconds with three equal countdown beats", () => {
+  assert.equal(rpsRules.countdownMs, 1250);
+  assert.equal(rpsRules.revealMs, 2500);
+  const state = chooseRps(chooseRps(start(), 0, 1, "rock", time + 1), 1, 1, "scissors", time + 2);
+  const end = Date.parse(state.countdownEndsAt);
+  assert.equal(end - (time + 2), 1250);
+  for (const [elapsed, step] of [[0, 3], [416, 3], [417, 2], [833, 2], [834, 1], [1249, 1], [1250, 0], [2000, 0]]) {
+    assert.equal(rpsCountdownStep(state.countdownEndsAt, time + 2 + elapsed), step);
+  }
+  assert.equal(rpsCountdownStep(null, time), 0);
+  assert.equal(rpsCountdownStep("invalid", time), 0);
+  assert.equal(reconcileRps(state, end - 1).phase, "countdown");
+  assert.deepEqual(reconcileRps(state, end).rounds[0].choices, ["rock", "scissors"]);
 });
 test("opponent choices and scores remain hidden throughout the reveal countdown", () => {
   const state = chooseRps(start(), 1, 1, "scissors", time + 1);

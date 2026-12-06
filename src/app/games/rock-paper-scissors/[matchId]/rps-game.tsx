@@ -2,12 +2,12 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Clock3, Flag, RefreshCw, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
-import { rpsChoices, rpsRules, type RpsChoice } from "@/lib/games/rps-core";
+import { rpsChoices, rpsCountdownStep, rpsRules, type RpsChoice } from "@/lib/games/rps-core";
 import type { RpsMatchView } from "@/lib/games/rps-service";
 import { challengesChangedEvent } from "@/lib/games/challenge-core";
 
@@ -46,13 +46,25 @@ export function RpsGame({ initialMatch }: { initialMatch: RpsMatchView }) {
   useEffect(() => {
     if (!["pending", "active"].includes(match.status)) return;
     const controller = new AbortController();
-    const timer = setInterval(() => void refresh(controller.signal), effective.realtimeUpdatesEnabled ? 1000 : 2500);
+    const awaitingOpponent = match.state.phase === "choosing" && Boolean(match.state.ownChoice);
+    const timer = setInterval(() => void refresh(controller.signal), awaitingOpponent ? 250 : effective.realtimeUpdatesEnabled ? 1000 : 2500);
     function visible() { if (document.visibilityState === "visible") void refresh(controller.signal); }
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("online", visible);
     window.addEventListener("bouncecore:app-resume", visible);
     return () => { clearInterval(timer); controller.abort(); document.removeEventListener("visibilitychange", visible); window.removeEventListener("online", visible); window.removeEventListener("bouncecore:app-resume", visible); };
-  }, [effective.realtimeUpdatesEnabled, refresh, match.status]);
+  }, [effective.realtimeUpdatesEnabled, refresh, match.status, match.state.phase, match.state.ownChoice]);
+  useEffect(() => {
+    if (match.status !== "active" || match.state.phase !== "countdown" || !match.state.countdownEndsAt) return;
+    const controller = new AbortController();
+    // Fetch at the server deadline so the short animation does not wait for a polling tick.
+    function reveal() {
+      if (reading.current) { timer = setTimeout(reveal, 50); return; }
+      void refresh(controller.signal);
+    }
+    let timer = setTimeout(reveal, Math.max(0, Date.parse(match.state.countdownEndsAt) - Date.now() - offset.current) + 25);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [match.status, match.state.phase, match.state.countdownEndsAt, refresh]);
   useEffect(() => {
     if (!["pending", "active"].includes(match.status)) return;
     const timer = setInterval(() => { if (document.visibilityState !== "hidden") setNow(Date.now() + offset.current); }, match.state.phase === "countdown" ? 100 : 1000);
@@ -85,8 +97,8 @@ export function RpsGame({ initialMatch }: { initialMatch: RpsMatchView }) {
   const active = match.status === "active";
   const choosing = active && state.phase === "choosing";
   const counting = active && state.phase === "countdown";
-  const countdownLeft = counting ? countdown(state.countdownEndsAt ?? null, now) : 0;
-  const cue = ["Rock", "Paper", "Scissors"][Math.min(2, Math.max(0, rpsRules.countdownMs / 1000 - countdownLeft))];
+  const countdownLeft = counting ? rpsCountdownStep(state.countdownEndsAt, now) : 0;
+  const cue = ["Rock", "Paper", "Scissors"][Math.min(2, 3 - countdownLeft)];
   const revealed = state.phase === "reveal" || state.phase === "finished" ? state.rounds.at(-1) : null;
   const locked = Boolean(state.ownChoice);
   const selectedChoice = state.ownChoice ?? (submittingChoice?.round === state.round ? submittingChoice.choice : null);
@@ -97,7 +109,7 @@ export function RpsGame({ initialMatch }: { initialMatch: RpsMatchView }) {
       {match.players.map((player, index) => <div className={`min-w-0 ${index === 1 ? "col-start-3" : "col-start-1"}`} key={player.userId} style={{ gridRow: 1 }}><p className={`truncate text-sm font-black ${index === 0 ? "text-bc-electric" : "text-bc-pink"}`}>{player.displayName}</p><div className="mt-2 flex items-center gap-2"><span className="text-3xl font-black">{state.scores[index]}</span><span className="text-xs text-bc-muted">/ {rpsRules.winsRequired}</span></div></div>)}
       <div className="col-start-2 row-start-1 text-center"><p className="text-[10px] font-bold uppercase text-bc-muted">Round {state.round}</p><p className="mt-1 text-lg font-black text-bc-acid">VS</p></div>
     </div>
-    <section className={`bc-rps-arena mt-4 ${effective.animationsEnabled && counting ? "bc-rps-counting" : ""} ${effective.animationsEnabled && revealed ? "bc-rps-revealed" : ""}`} aria-label="Match arena" data-phase={state.phase}>
+    <section className={`bc-rps-arena mt-4 ${effective.animationsEnabled && counting ? "bc-rps-counting" : ""} ${effective.animationsEnabled && revealed ? "bc-rps-revealed" : ""}`} aria-label="Match arena" data-phase={state.phase} style={{ "--bc-rps-countdown-duration": `${rpsRules.countdownMs}ms` } as CSSProperties}>
       <div className="bc-rps-countdown flex h-12 items-center justify-center gap-2 pt-3" aria-hidden="true">{counting ? <><span className="text-sm font-black uppercase text-bc-acid">{countdownLeft ? cue : "Shoot!"}</span><span className="grid h-8 w-8 place-items-center rounded-full border border-bc-electric/40 text-lg font-black text-bc-electric">{countdownLeft || "!"}</span></> : <span className="text-xs font-bold uppercase text-bc-muted">{revealed ? "Reveal" : "Choose your hand"}</span>}</div>
       <div className="relative z-10 grid grid-cols-2 gap-8 px-4 pt-2 sm:gap-16 sm:px-12">{[0, 1].map((index) => {
         const own = index === myIndex;

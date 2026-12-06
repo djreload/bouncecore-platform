@@ -354,7 +354,7 @@ html[data-bc-seasonal-background="true"] :where(.bc-app-shell, .bc-dashboard-she
 }
 
 .bc-rps-counting .bc-rps-hand {
-  animation: bc-rps-shake 1s ease-in-out infinite;
+  animation: bc-rps-shake var(--bc-rps-countdown-duration, 1250ms) ease-in-out both;
 }
 
 .bc-rps-revealed .bc-rps-hand {
@@ -362,9 +362,9 @@ html[data-bc-seasonal-background="true"] :where(.bc-app-shell, .bc-dashboard-she
 }
 
 @keyframes bc-rps-shake {
-  0%, 100% { transform: translateY(0) rotate(0); }
-  35% { transform: translateY(-13px) rotate(-7deg); }
-  65% { transform: translateY(5px) rotate(4deg); }
+  0%, 33.333%, 66.667%, 100% { transform: translateY(0) rotate(0); }
+  11.667%, 45%, 78.333% { transform: translateY(-13px) rotate(-7deg); }
+  21.667%, 55%, 88.333% { transform: translateY(5px) rotate(4deg); }
 }
 
 @keyframes bc-rps-reveal {
