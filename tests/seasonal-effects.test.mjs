@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { defaultSeasonalSettings, normalizeSeasonalSettings, seasonalDecorations, seasonalParticleBudget, seasonalPresets, seasonalSettingsActive, seasonalFrameInterval, seasonalRouteAllowed } from "../src/lib/admin/seasonal-effects-core.ts";
+import { defaultSeasonalSettings, normalizeSeasonalSettings, seasonalDecorations, seasonalParticleBudget, seasonalPresets, seasonalSettingsActive, seasonalFrameInterval, seasonalRouteAllowed, seasonalLightCycle, seasonalBulbColours } from "../src/lib/admin/seasonal-effects-core.ts";
 
 test("seasonal defaults are disabled, independently allocated and safe", () => {
   const defaults = defaultSeasonalSettings();
@@ -80,4 +80,37 @@ test("seasonal writes require site management and background stays isolated", ()
   assert.match(canvas, /cancelAnimationFrame/);
   assert.match(canvas, /visibilityState/);
   assert.doesNotMatch(canvas, /dangerouslySetInnerHTML/);
+});
+
+test("seasonal lights accept colour flash and fade with a backwards-compatible interval", () => {
+  for (const mode of ["colour-flash", "colour-fade", "chase", "twinkle", "steady"]) {
+    const settings = defaultSeasonalSettings();
+    settings.lights.mode = mode;
+    delete settings.lights.changeIntervalSeconds;
+    const normalized = normalizeSeasonalSettings(settings, true);
+    assert.equal(normalized.lights.mode, mode);
+    assert.equal(normalized.lights.changeIntervalSeconds, 1.2);
+  }
+});
+
+test("seasonal light interval rejects rapid strobing and invalid speeds", () => {
+  for (const value of [0, 0.1, 0.79, 5.1, Infinity, NaN, null, "1.2"]) {
+    const settings = defaultSeasonalSettings();
+    settings.lights.changeIntervalSeconds = value;
+    assert.throws(() => normalizeSeasonalSettings(settings, true), /Colour change interval/);
+    assert.equal(normalizeSeasonalSettings(settings).lights.changeIntervalSeconds, 1.2);
+  }
+});
+
+test("every bulb cycles all selected colours at the configured per-colour interval", () => {
+  for (let count = 1; count <= 6; count++) {
+    const colours = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff"].slice(0, count);
+    const lights = { ...defaultSeasonalSettings().lights, colours, changeIntervalSeconds: 0.8 };
+    const cycle = seasonalLightCycle(lights);
+    assert.equal(cycle.animationName, `bc-seasonal-colours-${Math.max(2, count)}`);
+    assert.equal(cycle.durationSeconds, Math.max(2, count) * 0.8);
+    assert.deepEqual(new Set(seasonalBulbColours(colours, 5)), new Set(colours));
+    assert.equal(seasonalBulbColours(colours, 0)[0], colours[0]);
+    assert.equal(seasonalBulbColours(colours, 1)[0], colours[1 % count]);
+  }
 });

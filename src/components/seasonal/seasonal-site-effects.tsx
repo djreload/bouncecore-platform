@@ -6,8 +6,10 @@ import { usePerformancePreferences } from "@/components/performance/use-performa
 import {
   defaultSeasonalSettings,
   normalizeSeasonalSettings,
+  seasonalBulbColours,
   seasonalDecorations,
   seasonalFrameInterval,
+  seasonalLightCycle,
   seasonalParticleBudget,
   seasonalRouteAllowed,
   seasonalSettingsActive,
@@ -191,6 +193,7 @@ export function SeasonalLights({ settings }: { settings: SeasonalSettings }) {
   const { effective } = usePerformancePreferences();
   const environment = useSeasonalEnvironment();
   const animate = environment.visible && !environment.reducedMotion && effective.animationsEnabled;
+  const cycle = seasonalLightCycle(settings.lights);
   useEffect(() => {
     const row = ref.current;
     if (!row) return;
@@ -200,8 +203,20 @@ export function SeasonalLights({ settings }: { settings: SeasonalSettings }) {
   }, [settings.lights.spacing, settings.lights.enabled]);
   if (!settings.lights.enabled) return null;
   return (
-    <div ref={ref} aria-hidden="true" className="bc-seasonal-lights" data-mode={animate ? settings.lights.mode : "steady"} style={{ "--bc-light-spacing": `${settings.lights.spacing}px`, "--bc-light-brightness": settings.lights.brightness / 100 } as CSSProperties}>
-      {Array.from({ length: bulbs }, (_, index) => <i key={index} style={{ "--bc-bulb-colour": settings.lights.colours[index % settings.lights.colours.length], "--bc-bulb-delay": `${-(index % 8) * 0.65}s` } as CSSProperties} />)}
+    <div ref={ref} aria-hidden="true" className="bc-seasonal-lights" data-mode={animate ? settings.lights.mode : "steady"} style={{
+      "--bc-light-spacing": `${settings.lights.spacing}px`,
+      "--bc-light-brightness": settings.lights.brightness / 100,
+      "--bc-light-cycle-duration": `${cycle.durationSeconds}s`,
+      "--bc-light-cycle-name": cycle.animationName
+    } as CSSProperties}>
+      {Array.from({ length: bulbs }, (_, index) => {
+        const colours = seasonalBulbColours(settings.lights.colours, index);
+        return <i key={index} style={{
+          "--bc-bulb-colour": colours[0],
+          "--bc-bulb-delay": `${-(index % 8) * 0.65}s`,
+          ...Object.fromEntries(colours.map((colour, position) => [`--bc-cycle-${position}`, colour]))
+        } as CSSProperties} />;
+      })}
     </div>
   );
 }

@@ -1,5 +1,7 @@
 # Changelog
 
+- Added Christmas colour-flash and smooth colour-fade header lights that cycle through the selected palette, with an adjustable colour-change interval and steady-light accessibility fallback.
+
 - Added admin-managed seasonal backgrounds with Christmas, Halloween, autumn and spring presets, bundled original decorations, adjustable snowfall/motion, configurable header string lights, UTC scheduling and live settings refresh. Effects remain behind content and respect reduced-motion, battery saving, mobile budgets and page visibility.
 
 - Moved the group Throw picker beside Send in the mobile and desktop chat composer, with a compact Supporter/VIP-only target button; kept individual Throw shortcuts in the mobile online-user list.

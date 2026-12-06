@@ -352,8 +352,9 @@ html[data-bc-seasonal-background="true"] :where(.bc-app-shell, .bc-dashboard-she
   height: 10px;
   border-top: 3px solid #52685a;
   border-radius: 2px 2px 50% 50%;
-  background: var(--bc-bulb-colour);
-  box-shadow: 0 1px 5px 1px var(--bc-bulb-colour);
+  color: var(--bc-bulb-colour);
+  background: currentColor;
+  box-shadow: 0 1px 5px 1px currentColor;
 }
 
 .bc-seasonal-lights[data-mode="twinkle"] i {
@@ -369,6 +370,54 @@ html[data-bc-seasonal-background="true"] :where(.bc-app-shell, .bc-dashboard-she
 @keyframes bc-seasonal-twinkle {
   0%, 100% { opacity: 0.38; }
   50% { opacity: 1; }
+}
+
+.bc-seasonal-lights[data-mode="colour-flash"] i,
+.bc-seasonal-lights[data-mode="colour-fade"] i {
+  animation: var(--bc-light-cycle-name) var(--bc-light-cycle-duration) infinite;
+}
+
+.bc-seasonal-lights[data-mode="colour-flash"] i {
+  animation-timing-function: steps(1, end);
+}
+
+.bc-seasonal-lights[data-mode="colour-fade"] i {
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes bc-seasonal-colours-2 {
+  0%, 100% { color: var(--bc-cycle-0); }
+  50% { color: var(--bc-cycle-1); }
+}
+
+@keyframes bc-seasonal-colours-3 {
+  0%, 100% { color: var(--bc-cycle-0); }
+  33.333333% { color: var(--bc-cycle-1); }
+  66.666667% { color: var(--bc-cycle-2); }
+}
+
+@keyframes bc-seasonal-colours-4 {
+  0%, 100% { color: var(--bc-cycle-0); }
+  25% { color: var(--bc-cycle-1); }
+  50% { color: var(--bc-cycle-2); }
+  75% { color: var(--bc-cycle-3); }
+}
+
+@keyframes bc-seasonal-colours-5 {
+  0%, 100% { color: var(--bc-cycle-0); }
+  20% { color: var(--bc-cycle-1); }
+  40% { color: var(--bc-cycle-2); }
+  60% { color: var(--bc-cycle-3); }
+  80% { color: var(--bc-cycle-4); }
+}
+
+@keyframes bc-seasonal-colours-6 {
+  0%, 100% { color: var(--bc-cycle-0); }
+  16.666667% { color: var(--bc-cycle-1); }
+  33.333333% { color: var(--bc-cycle-2); }
+  50% { color: var(--bc-cycle-3); }
+  66.666667% { color: var(--bc-cycle-4); }
+  83.333333% { color: var(--bc-cycle-5); }
 }
 
 html[data-bc-page-visibility="hidden"] .bc-seasonal-lights i {

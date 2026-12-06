@@ -25,7 +25,8 @@ export type SeasonalSettings = {
   endsAt: string | null;
   lights: {
     enabled: boolean;
-    mode: "steady" | "twinkle" | "chase";
+    mode: "steady" | "twinkle" | "chase" | "colour-flash" | "colour-fade";
+    changeIntervalSeconds: number;
     brightness: number;
     spacing: number;
     colours: string[];
@@ -57,7 +58,7 @@ export function defaultSeasonalSettings(): SeasonalSettings {
     wind: 0.15,
     startsAt: null,
     endsAt: null,
-    lights: { enabled: true, mode: "twinkle", brightness: 70, spacing: 44, colours: [...seasonalPresets[0].colours] }
+    lights: { enabled: true, mode: "colour-flash", changeIntervalSeconds: 1.2, brightness: 70, spacing: 44, colours: [...seasonalPresets[0].colours] }
   };
 }
 
@@ -88,7 +89,7 @@ export function normalizeSeasonalSettings(value: unknown, strict = false): Seaso
   const validDecorations = Array.isArray(source.decorations) && source.decorations.every((id) => typeof id === "string" && knownIds.has(id));
   const validColours = Array.isArray(lights.colours) && lights.colours.length >= 1 && lights.colours.length <= 6 && lights.colours.every((colour) => typeof colour === "string" && /^#[0-9a-f]{6}$/i.test(colour));
   const validPreset = [...seasonalPresets.map((preset) => preset.id), "custom"].includes(source.preset as SeasonalPreset);
-  const validMode = ["steady", "twinkle", "chase"].includes(lights.mode as string);
+  const validMode = ["steady", "twinkle", "chase", "colour-flash", "colour-fade"].includes(lights.mode as string);
   if (strict && (!validDecorations || !validColours || !validPreset || !validMode)) throw new Error("Choose valid decorations, a preset and light colours.");
   if (strict && [source.enabled, source.showOnMobile, lights.enabled].some((flag) => typeof flag !== "boolean")) throw new Error("Enable switches must be true or false.");
   const settings: SeasonalSettings = {
@@ -106,6 +107,7 @@ export function normalizeSeasonalSettings(value: unknown, strict = false): Seaso
     lights: {
       enabled: typeof lights.enabled === "boolean" ? lights.enabled : fallback.lights.enabled,
       mode: validMode ? lights.mode as SeasonalSettings["lights"]["mode"] : fallback.lights.mode,
+      changeIntervalSeconds: number(lights.changeIntervalSeconds === undefined ? fallback.lights.changeIntervalSeconds : lights.changeIntervalSeconds, fallback.lights.changeIntervalSeconds, 0.8, 5, "Colour change interval"),
       brightness: number(lights.brightness, fallback.lights.brightness, 20, 100, "Light brightness"),
       spacing: number(lights.spacing, fallback.lights.spacing, 24, 80, "Light spacing"),
       colours: validColours ? (lights.colours as string[]).map((colour) => colour.toLowerCase()) : fallback.lights.colours
@@ -128,6 +130,15 @@ export function seasonalParticleBudget(settings: SeasonalSettings, options: { mo
 }
 
 export const seasonalFrameInterval = (mobile: boolean) => mobile ? 100 : 66;
+
+export function seasonalLightCycle(lights: SeasonalSettings["lights"]) {
+  const count = Math.max(2, lights.colours.length);
+  return { animationName: `bc-seasonal-colours-${count}`, durationSeconds: count * lights.changeIntervalSeconds };
+}
+
+export function seasonalBulbColours(colours: string[], index: number) {
+  return Array.from({ length: 6 }, (_, offset) => colours[(index + offset) % colours.length]);
+}
 
 export function seasonalRouteAllowed(pathname: string | null) {
   return !pathname || !["/rave-wars/", "/games/", "/overlay/"].some((prefix) => pathname.startsWith(prefix));
