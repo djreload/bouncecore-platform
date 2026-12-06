@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Clock3, Flag, LockKeyhole, RefreshCw, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
-import { rpsChoices, type RpsChoice } from "@/lib/games/rps-core";
+import { rpsChoices, rpsRules, type RpsChoice } from "@/lib/games/rps-core";
 import type { RpsMatchView } from "@/lib/games/rps-service";
 import { challengesChangedEvent } from "@/lib/games/challenge-core";
 
@@ -29,6 +29,7 @@ export function RpsGame({ initialMatch }: { initialMatch: RpsMatchView }) {
   const { effective } = usePerformancePreferences();
   const apply = useCallback((next: RpsMatchView) => {
     offset.current = Date.parse(next.serverTime) - Date.now();
+    setNow(Date.parse(next.serverTime));
     setMatch((previous) => next.state.revision >= previous.state.revision ? next : previous);
   }, []);
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -54,9 +55,9 @@ export function RpsGame({ initialMatch }: { initialMatch: RpsMatchView }) {
   }, [effective.realtimeUpdatesEnabled, refresh, match.status]);
   useEffect(() => {
     if (!["pending", "active"].includes(match.status)) return;
-    const timer = setInterval(() => { if (document.visibilityState !== "hidden") setNow(Date.now() + offset.current); }, 1000);
+    const timer = setInterval(() => { if (document.visibilityState !== "hidden") setNow(Date.now() + offset.current); }, match.state.phase === "countdown" ? 100 : 1000);
     return () => clearInterval(timer);
-  }, [match.status]);
+  }, [match.status, match.state.phase]);
   useEffect(() => {
     if (match.status !== "finished" || stay) return;
     window.dispatchEvent(new Event(challengesChangedEvent));
@@ -81,7 +82,10 @@ export function RpsGame({ initialMatch }: { initialMatch: RpsMatchView }) {
   const opponent = myIndex === 0 ? 1 : 0;
   const active = match.status === "active";
   const choosing = active && state.phase === "choosing";
-  const revealed = state.phase !== "choosing" ? state.rounds.at(-1) : null;
+  const counting = active && state.phase === "countdown";
+  const countdownLeft = counting ? countdown(state.countdownEndsAt ?? null, now) : 0;
+  const cue = ["Rock", "Paper", "Scissors"][Math.min(2, Math.max(0, rpsRules.countdownMs / 1000 - countdownLeft))];
+  const revealed = state.phase === "reveal" || state.phase === "finished" ? state.rounds.at(-1) : null;
   const locked = Boolean(state.ownChoice);
   const selectedChoice = selection?.round === state.round ? selection.choice : null;
   const result = state.winner === null ? "Match drawn" : state.winner === myIndex ? "You win!" : `${match.players[state.winner].displayName} wins`;
@@ -91,17 +95,18 @@ export function RpsGame({ initialMatch }: { initialMatch: RpsMatchView }) {
       {match.players.map((player, index) => <div className={`min-w-0 ${index === 1 ? "col-start-3" : "col-start-1"}`} key={player.userId} style={{ gridRow: 1 }}><p className={`truncate text-sm font-black ${index === 0 ? "text-bc-electric" : "text-bc-pink"}`}>{player.displayName}</p><div className="mt-2 flex items-center gap-2"><span className="text-3xl font-black">{state.scores[index]}</span><span className="text-xs text-bc-muted">/ 2</span></div></div>)}
       <div className="col-start-2 row-start-1 text-center"><p className="text-[10px] font-bold uppercase text-bc-muted">Round {state.round}</p><p className="mt-1 text-lg font-black text-bc-acid">VS</p></div>
     </div>
-    <section className={`bc-rps-arena mt-4 ${effective.animationsEnabled && choosing ? "bc-rps-ready" : ""}`} aria-label="Match arena">
-      <div className="relative z-10 grid grid-cols-2 gap-8 px-4 pt-4 sm:gap-16 sm:px-12 sm:pt-8">{[0, 1].map((index) => {
+    <section className={`bc-rps-arena mt-4 ${effective.animationsEnabled && counting ? "bc-rps-counting" : ""} ${effective.animationsEnabled && revealed ? "bc-rps-revealed" : ""}`} aria-label="Match arena" data-phase={state.phase}>
+      <div className="bc-rps-countdown flex h-12 items-center justify-center gap-2 pt-3" aria-hidden="true">{counting ? <><span className="text-sm font-black uppercase text-bc-acid">{countdownLeft ? cue : "Shoot!"}</span><span className="grid h-8 w-8 place-items-center rounded-full border border-bc-electric/40 text-lg font-black text-bc-electric">{countdownLeft || "!"}</span></> : <span className="text-xs font-bold uppercase text-bc-muted">{revealed ? "Reveal" : "Lock in your move"}</span>}</div>
+      <div className="relative z-10 grid grid-cols-2 gap-8 px-4 pt-2 sm:gap-16 sm:px-12">{[0, 1].map((index) => {
         const own = index === myIndex;
-        const choice = revealed?.choices[index] ?? (own ? state.ownChoice : null);
-        return <div key={index} className="min-w-0 text-center"><Image alt={choiceLabel(choice)} src={`/games/rps/${choice ?? "hidden"}.svg`} width={240} height={240} className="mx-auto aspect-square w-full max-w-44" /><p className="mb-4 text-xs font-semibold text-bc-muted">{own ? "You" : match.players[index].displayName}{choosing ? (own ? locked : state.opponentLocked) ? " · Locked in" : " · Choosing" : ""}</p></div>;
+        const choice = counting ? "rock" : revealed?.choices[index] ?? (own ? state.ownChoice : null);
+        return <div key={index} className="min-w-0 text-center"><div className={`bc-rps-hand mx-auto aspect-square w-full max-w-44 ${index === 1 ? "bc-rps-hand-right" : ""}`}><Image alt={counting ? "Closed fist counting down" : choiceLabel(choice)} src={`/games/rps/${choice ?? "hidden"}.svg?v=hands-1`} width={240} height={240} className="h-full w-full" /></div><p className="mb-4 text-xs font-semibold text-bc-muted">{own ? "You" : match.players[index].displayName}{choosing ? (own ? locked : state.opponentLocked) ? " · Locked in" : " · Choosing" : ""}</p></div>;
       })}</div>
     </section>
     <div role="status" aria-live="polite" className="min-h-16 py-4 text-center">
-      {match.status === "pending" ? <p className="font-semibold">Waiting for the invitation to be accepted</p> : match.status === "finished" ? <><h2 className="flex items-center justify-center gap-2 text-2xl font-black text-bc-acid"><Trophy className="h-6 w-6" aria-hidden="true" />{result}</h2><p className="mt-1 text-xs text-bc-muted">{state.reason}</p></> : active ? <><p className="font-bold">{revealed ? revealed.message : locked ? "Locked in. Waiting for your opponent..." : "Pick your move"}</p><p className="mt-1 inline-flex items-center gap-1.5 text-xs text-bc-muted"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" />{countdown(state.roundEndsAt, now)}s this round · {countdown(state.matchEndsAt, now)}s match</p></> : <p className="font-semibold">Invitation {match.status}</p>}
+      {match.status === "pending" ? <p className="font-semibold">Waiting for the invitation to be accepted</p> : match.status === "finished" ? <><h2 className="flex items-center justify-center gap-2 text-2xl font-black text-bc-acid"><Trophy className="h-6 w-6" aria-hidden="true" />{result}</h2><p className="mt-1 text-xs text-bc-muted">{state.reason}</p></> : active ? <><p className="font-bold">{counting ? countdownLeft ? `${cue}... ${countdownLeft}` : "Revealing choices..." : revealed ? revealed.message : locked ? "Locked in. Waiting for your opponent..." : "Pick your move"}</p><p className="mt-1 inline-flex items-center gap-1.5 text-xs text-bc-muted"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" />{choosing ? `${countdown(state.roundEndsAt, now)}s this round · ` : ""}{countdown(state.matchEndsAt, now)}s match</p></> : <p className="font-semibold">Invitation {match.status}</p>}
     </div>
-    {active ? <><div className="grid grid-cols-3 gap-2 sm:gap-4">{rpsChoices.map((choice) => <button type="button" key={choice} aria-pressed={!locked && selectedChoice === choice || state.ownChoice === choice} disabled={!choosing || locked || pending} onClick={() => setSelection({ round: state.round, choice })} className={`bc-rps-choice bc-focus-ring flex min-w-0 flex-col items-center rounded-md border px-2 py-2 disabled:opacity-50 ${selectedChoice === choice ? "border-bc-electric bg-bc-electric/10" : "border-bc-line bg-bc-panel"}`}><Image alt="" src={`/games/rps/${choice}.svg`} width={96} height={96} className="h-16 w-16 sm:h-20 sm:w-20" /><span className="text-sm font-bold">{choiceLabel(choice)}</span></button>)}</div><Button className="mt-3 w-full" disabled={!selectedChoice || !choosing || locked || pending} onClick={() => void action("choose")} type="button"><LockKeyhole className="h-4 w-4" aria-hidden="true" />{locked ? "Choice locked" : pending ? "Locking..." : "Lock in"}</Button></> : null}
+    {active ? <><div className="grid grid-cols-3 gap-2 sm:gap-4">{rpsChoices.map((choice) => <button type="button" key={choice} aria-pressed={!locked && selectedChoice === choice || state.ownChoice === choice} disabled={!choosing || locked || pending} onClick={() => setSelection({ round: state.round, choice })} className={`bc-rps-choice bc-focus-ring flex min-w-0 flex-col items-center rounded-md border px-2 py-2 disabled:opacity-50 ${selectedChoice === choice ? "border-bc-electric bg-bc-electric/10" : "border-bc-line bg-bc-panel"}`}><Image alt="" src={`/games/rps/${choice}.svg?v=hands-1`} width={96} height={96} className="h-16 w-16 sm:h-20 sm:w-20" /><span className="text-sm font-bold">{choiceLabel(choice)}</span></button>)}</div><Button className="mt-3 w-full" disabled={!selectedChoice || !choosing || locked || pending} onClick={() => void action("choose")} type="button"><LockKeyhole className="h-4 w-4" aria-hidden="true" />{locked ? "Choice locked" : pending ? "Locking..." : "Lock in"}</Button></> : null}
     {error ? <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded border border-bc-pink/40 p-3 text-sm text-bc-pink"><p>{error}</p><button aria-label="Reconnect match" title="Reconnect match" onClick={() => void refresh()} type="button"><RefreshCw className="h-4 w-4" /></button></div> : null}
     {match.status === "pending" ? <div className="mt-4 flex justify-center gap-2"><Button disabled={pending} onClick={() => void action(match.currentUserRole === "target" ? "accept" : "cancel")} type="button">{match.currentUserRole === "target" ? "Accept game" : "Cancel invitation"}</Button>{match.currentUserRole === "target" ? <Button variant="ghost" disabled={pending} onClick={() => void action("decline")} type="button">Decline</Button> : null}</div> : null}
     {active ? <div className="mt-4 border-t border-bc-line pt-3">{confirmLeave ? <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-bc-muted">Leaving awards the match to your opponent.</p><Button variant="ghost" disabled={pending} onClick={() => setConfirmLeave(false)} size="sm" type="button">Stay</Button><Button variant="pink" disabled={pending} onClick={() => void action("forfeit")} size="sm" type="button">Forfeit match</Button></div> : <button className="bc-focus-ring flex items-center gap-1.5 text-xs text-bc-muted" onClick={() => setConfirmLeave(true)} type="button"><Flag className="h-3.5 w-3.5" />Forfeit</button>}</div> : null}

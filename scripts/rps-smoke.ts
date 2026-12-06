@@ -13,6 +13,14 @@ const pastReveal = async (id: string) => {
   await prisma.rpsMatch.update({ where: { id }, data: { state: { ...state, revealEndsAt: new Date(Date.now() - 100).toISOString() } } });
   return (await updateRpsMatch(id, "one", "read"))!;
 };
+const pastCountdown = async (id: string) => {
+  const row = await prisma.rpsMatch.findUniqueOrThrow({ where: { id } });
+  const state = row.state as unknown as RpsState;
+  assert.equal(state.phase, "countdown");
+  await prisma.rpsMatch.update({ where: { id }, data: { state: { ...state, countdownEndsAt: new Date(Date.now() - 100).toISOString() } } });
+  const views = await Promise.all([updateRpsMatch(id, "one", "read"), updateRpsMatch(id, "two", "read")]);
+  return views[0]!;
+};
 try {
   assert.equal(await prisma.user.count(), 0, "Disposable database must be empty.");
   for (const id of ["one", "two", "other", "off"]) {
@@ -41,19 +49,23 @@ try {
   await assert.rejects(updateRpsMatch(match.id, "one", "choose", "paper", 1), /already locked/);
   await updateRpsMatch(match.id, "one", "choose", "rock", 1);
   const results = await Promise.all([updateRpsMatch(match.id, "two", "choose", "scissors", 1), updateRpsMatch(match.id, "two", "choose", "scissors", 1)]);
-  assert.deepEqual(results[0]!.state.scores, [1, 0]);
-  assert.equal(results[1]!.state.rounds.length, 1);
+  assert.deepEqual(results[0]!.state.scores, [0, 0]);
+  assert.equal(results[1]!.state.rounds.length, 0);
+  assert.equal(results[1]!.state.phase, "countdown");
+  assert.equal(JSON.stringify(results[0]!.state).includes("rock"), false);
+  assert.deepEqual((await pastCountdown(match.id)).state.scores, [1, 0]);
   const next = await pastReveal(match.id);
   assert.equal(next.state.round, 2);
   await assert.rejects(updateRpsMatch(match.id, "one", "choose", "rock", 1), /round/);
   await Promise.all([updateRpsMatch(match.id, "one", "choose", "paper", 2), updateRpsMatch(match.id, "two", "choose", "rock", 2)]);
+  await pastCountdown(match.id);
   const finished = (await updateRpsMatch(match.id, "one", "read"))!;
   assert.equal(finished.status, "finished");
   assert.deepEqual(finished.state.scores, [2, 0]);
   assert.equal(finished.state.winner, 0);
   assert.equal(await prisma.chatMessage.count({ where: { mediaSourceId: match.id, body: { contains: "won Rock" } } }), 1);
   assert.equal((await prisma.starWallet.findUniqueOrThrow({ where: { userId: "one" } })).balance, 100);
-  console.log("PASS: hidden first move, immutable lock, idempotent/concurrent choices, stale round rejection, single result, scores and no star charges");
+  console.log("PASS: hidden moves/countdown, immutable lock, concurrent choices/reveals, stale round rejection, single result, scores and no star charges");
   await prisma.rpsMatch.updateMany({ where: { challengerId: "one" }, data: { createdAt: new Date(Date.now() - 20_000) } });
   const declined = await createRpsChallenge(room.id, "one", "two");
   await updateRpsMatch(declined.id, "two", "decline");

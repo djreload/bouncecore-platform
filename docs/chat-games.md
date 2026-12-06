@@ -11,7 +11,7 @@ Recipients receive an in-site notification, preference-aware mobile push and the
 ## Rock, Paper, Scissors
 
 - First to two wins. Ties replay; at most nine rounds.
-- Both users choose independently and explicitly lock in. Opponent choices are hidden until both are submitted or a round expires.
+- Both users choose independently and explicitly lock in. Once both lock in (or a round expires), closed-fist hands shake through a three-second Rock / Paper / Scissors countdown. Opponent choices, round results and points remain hidden server-side until the countdown ends, including the match-winning round.
 - Round timer: 30 seconds. Match limit: three minutes. Invitation expiry: five minutes.
 - A locked-in player wins a round if the opponent times out. If neither chooses, the match ends using the current score. Forfeiting awards the match to the opponent.
 - A result remains visible for ten seconds before returning to live; Keep results open cancels the return. Scores/history are saved and recent personal matches appear on the RPS page.
@@ -25,6 +25,6 @@ Database row locks serialize moves and results. Sorted user locks prevent concur
 
 `GET/POST /api/games/challenges` provides the unified invitation list/actions. Add `?compose=1&roomId=...` for picker options. `GET/POST /api/games/rock-paper-scissors/[matchId]` is participant-only and never cacheable. Visible game pages refresh once per second (2.5 seconds in reduced realtime mode), prevent overlapping requests and pause background reads. A five-second worker task settles deadlines even if both browsers close.
 
-All artwork in `public/games/rps/` is original, bundled SVG. No image host or image API credentials are needed.
+All artwork in `public/games/rps/` is original, bundled SVG, including a closed fist, open palm and two-finger scissors gesture. Hands mirror across the arena and reveal together. Countdown motion uses only transforms; reduced-motion or disabled-animation preferences keep the hands static while preserving the countdown and reveal timing. No image host or image API credentials are needed. Existing version-one matches without a countdown timestamp remain compatible; no additional migration is needed. Locked rounds that cross the match deadline finish their three-second countdown before the final score is settled.
 
 Run `npm test`, `npm run lint`, `npm run typecheck`, and `npm run build`. For actual database/concurrency tests, create an empty disposable database named `bouncecore_rps_smoke_*`, apply migrations, then run `RPS_SMOKE_CONFIRM=ISOLATED_DATABASE_ONLY DATABASE_URL=... npx tsx scripts/rps-smoke.ts`. The script rejects other database names and nonempty fixtures. Never point it at the live database.

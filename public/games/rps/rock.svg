@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><defs><linearGradient id="a" x2=".8" y2="1"><stop stop-color="#9ef3ff"/><stop offset="1" stop-color="#2395bb"/></linearGradient></defs><ellipse cx="120" cy="202" rx="73" ry="12" fill="#00d5ff" opacity=".16"/><path d="M37 145 64 71 115 36 177 59 208 129 190 183 123 205 57 184Z" fill="url(#a)" stroke="#071b24" stroke-width="7" stroke-linejoin="round"/><path d="m64 71 53 37 60-49m-60 49 6 97m-86-60 80-37 73 75M64 71l4 76 55 58" fill="none" stroke="#185b79" stroke-width="5" stroke-linejoin="round"/><path d="m71 75 43-28 34 13-35 34Z" fill="#ddfbff" opacity=".9"/><path d="m131 120 63 16-12 35-48 19Z" fill="#167295"/><path d="m45 147 13-41" fill="none" stroke="#dcfbff" stroke-width="5" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <defs><linearGradient id="skin" x1="75" y1="65" x2="165" y2="205" gradientUnits="userSpaceOnUse"><stop stop-color="#ffe4c2"/><stop offset="1" stop-color="#d89570"/></linearGradient><linearGradient id="cuff" x1="85" y1="196" x2="160" y2="228" gradientUnits="userSpaceOnUse"><stop stop-color="#62edff"/><stop offset="1" stop-color="#0894b2"/></linearGradient></defs>
+  <ellipse cx="120" cy="225" rx="67" ry="7" fill="#07121b" opacity=".4"/>
+  <path d="m85 205-5-24c-19-12-25-28-25-49V98c0-15 18-22 28-11V77c0-18 24-23 32-7 5-19 30-18 35 0 12-13 32-4 32 12v8c17-4 29 8 28 24l-2 32c-1 23-13 37-32 48l-4 20Z" fill="url(#skin)" stroke="#382735" stroke-width="7" stroke-linejoin="round"/>
+  <path d="m85 205-5-24c15 8 28 10 47 6 20-4 38-16 48-31-2 25-12 38-23 50l-2 8Z" fill="#c98366" opacity=".42"/>
+  <path d="M83 87v33m32-50v45m35-45v42m32-22v28" stroke="#875143" stroke-width="5" stroke-linecap="round"/>
+  <path d="M66 128c3-13 13-19 25-16l54 13c12 3 16 17 8 26-5 5-12 6-20 4l-26-6c2 16-6 28-20 31" fill="url(#skin)" stroke="#382735" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m78 128 14 4m33 6 14 4M166 136l19-5m-25 25 20-4" stroke="#a36651" stroke-width="4" stroke-linecap="round"/>
+  <path d="m82 195 78 3 5 27-87-2Z" fill="url(#cuff)" stroke="#382735" stroke-width="7" stroke-linejoin="round"/>
+  <path d="m93 204 49 2" stroke="#c6faff" stroke-width="4" stroke-linecap="round"/><circle cx="150" cy="213" r="4" fill="#e0ffff"/>
+</svg>

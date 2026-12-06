@@ -1,5 +1,7 @@
 # Changelog
 
+- Replaced Rock, Paper, Scissors object artwork with original hand gestures and added a server-timed, animated three-second countdown before simultaneous choice/result reveals. Choices and scores remain private through the countdown, including winning rounds, with reduced-motion support and compatibility for existing matches.
+
 - Replaced planned 8 Ball Pool with a mobile-friendly, private Rock, Paper, Scissors game featuring secret locked choices, first-to-two scoring, timers, saved results, challenge notifications and chat announcements. Added a unified game/opponent challenge picker across chat and online-user lists while preserving Rave War rules and star accounting, plus original bundled game artwork.
 
 - Extended seasonal decorations into chat backgrounds with a low particle budget, and added configurable static snow blankets along page, header, footer and chat edges without covering controls or changing chat scrolling.

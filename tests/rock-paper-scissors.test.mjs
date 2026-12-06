@@ -5,6 +5,7 @@ import { adjudicateRps } from "../src/lib/games/rps-adjudicator.ts";
 import { createRpsState, startRps, chooseRps, reconcileRps, forfeitRps, publicRpsState, parseRpsChoice, rpsChoices, rpsRules } from "../src/lib/games/rps-core.ts";
 const start = () => startRps(createRpsState(), Date.parse("2026-12-06T12:00:00Z"));
 const time = Date.parse("2026-12-06T12:00:00Z");
+const reveal = (state) => reconcileRps(state, Date.parse(state.countdownEndsAt));
 
 test("audited RPS engine resolves all nine pairs with symmetric outcomes", () => {
   const beats = { rock: "scissors", scissors: "paper", paper: "rock" };
@@ -16,7 +17,7 @@ test("audited RPS engine resolves all nine pairs with symmetric outcomes", () =>
 test("RPS rejects invalid and injectable moves", () => {
   for (const choice of ["lizard", "<script>", {}, null, undefined, "ROCK"]) assert.throws(() => parseRpsChoice(choice));
 });
-test("opponent choices remain hidden until both players lock in", () => {
+test("opponent choices and scores remain hidden throughout the reveal countdown", () => {
   const state = chooseRps(start(), 1, 1, "scissors", time + 1);
   const publicState = publicRpsState(state, 0);
   assert.equal(publicState.opponentLocked, true);
@@ -24,7 +25,13 @@ test("opponent choices remain hidden until both players lock in", () => {
   assert.equal(Object.hasOwn(publicState, "choices"), false);
   assert.equal(JSON.stringify(publicState).includes("scissors"), false);
   assert.equal(publicRpsState(state, 1).ownChoice, "scissors");
-  const revealed = chooseRps(state, 0, 1, "rock", time + 2);
+  const counting = chooseRps(state, 0, 1, "rock", time + 2);
+  assert.equal(counting.phase, "countdown");
+  assert.deepEqual(counting.scores, [0, 0]);
+  assert.deepEqual(counting.rounds, []);
+  assert.equal(JSON.stringify(publicRpsState(counting, 0)).includes("scissors"), false);
+  assert.deepEqual(reconcileRps(counting, time + 2 + rpsRules.countdownMs - 1), counting);
+  const revealed = reveal(counting);
   assert.deepEqual(revealed.scores, [1, 0]);
   assert.deepEqual(publicRpsState(revealed, 0).rounds[0].choices, ["rock", "scissors"]);
 });
@@ -37,25 +44,28 @@ test("locked choices are immutable and duplicate submissions are idempotent", ()
   assert.throws(() => chooseRps(state, 1, 0, "rock", time + 2), /round/);
 });
 test("draws replay after the reveal with no points and cleared choices", () => {
-  let state = chooseRps(chooseRps(start(), 0, 1, "rock", time + 1), 1, 1, "rock", time + 2);
+  let state = reveal(chooseRps(chooseRps(start(), 0, 1, "rock", time + 1), 1, 1, "rock", time + 2));
   assert.deepEqual(state.scores, [0, 0]);
   assert.equal(state.phase, "reveal");
-  state = reconcileRps(state, time + 2 + rpsRules.revealMs);
+  state = reconcileRps(state, time + 2 + rpsRules.countdownMs + rpsRules.revealMs);
   assert.equal(state.round, 2);
   assert.equal(state.phase, "choosing");
   assert.deepEqual(state.choices, [null, null]);
 });
 test("first to two wins ends the match without another playable round", () => {
-  let state = chooseRps(chooseRps(start(), 0, 1, "rock", time + 1), 1, 1, "scissors", time + 2);
-  state = reconcileRps(state, time + 2502);
-  state = chooseRps(chooseRps(state, 0, 2, "paper", time + 2503), 1, 2, "rock", time + 2504);
+  let state = reveal(chooseRps(chooseRps(start(), 0, 1, "rock", time + 1), 1, 1, "scissors", time + 2));
+  state = reconcileRps(state, time + 5502);
+  state = chooseRps(chooseRps(state, 0, 2, "paper", time + 5503), 1, 2, "rock", time + 5504);
+  assert.equal(state.phase, "countdown");
+  assert.equal(state.winner, null);
+  state = reveal(state);
   assert.equal(state.phase, "finished");
   assert.equal(state.winner, 0);
   assert.deepEqual(state.scores, [2, 0]);
-  assert.throws(() => chooseRps(state, 1, 2, "rock", time + 2505), /ended/);
+  assert.throws(() => chooseRps(state, 1, 2, "rock", time + 8505), /ended/);
 });
 test("round expiry awards only a locked-in player and inactivity ends the match", () => {
-  const state = reconcileRps(chooseRps(start(), 1, 1, "paper", time + 1), time + 30_000);
+  const state = reveal(reconcileRps(chooseRps(start(), 1, 1, "paper", time + 1), time + 30_000));
   assert.deepEqual(state.scores, [0, 1]);
   assert.deepEqual(state.rounds[0].choices, [null, "paper"]);
   const inactive = reconcileRps(start(), time + 30_000);
@@ -71,6 +81,33 @@ test("match deadlines and forfeits are authoritative", () => {
   const forfeited = forfeitRps(start(), 0);
   assert.equal(forfeited.winner, 1);
   assert.deepEqual(forfeitRps(forfeited, 1), forfeited);
+});
+
+test("countdown choices are immutable, repeated locks do not restart it, and resolution scores once", () => {
+  const state = chooseRps(chooseRps(start(), 0, 1, "rock", time + 1), 1, 1, "scissors", time + 2);
+  assert.deepEqual(chooseRps(state, 0, 1, "rock", time + 1000), state);
+  assert.throws(() => chooseRps(state, 0, 1, "paper", time + 1000), /already locked/);
+  const resolved = reveal(state);
+  assert.deepEqual(reconcileRps(resolved, time + 3100).scores, [1, 0]);
+  assert.equal(resolved.rounds.length, 1);
+});
+
+test("locked moves settle after a countdown crossing the match deadline", () => {
+  const initial = { ...start(), roundEndsAt: new Date(time + 180_000).toISOString() };
+  const state = chooseRps(chooseRps(initial, 0, 1, "rock", time + 179_000), 1, 1, "scissors", time + 179_001);
+  assert.equal(reconcileRps(state, time + 180_000).phase, "countdown");
+  const resolved = reveal(state);
+  assert.equal(resolved.phase, "finished");
+  assert.deepEqual(resolved.scores, [1, 0]);
+  assert.equal(resolved.winner, 0);
+});
+
+test("persisted pre-countdown states remain compatible", () => {
+  const legacy = { ...start() };
+  delete legacy.countdownEndsAt;
+  const state = chooseRps(chooseRps(legacy, 0, 1, "paper", time + 1), 1, 1, "rock", time + 2);
+  assert.equal(state.phase, "countdown");
+  assert.deepEqual(reveal(state).scores, [1, 0]);
 });
 test("game endpoints and service protect ownership, concurrency, origin and persisted results", () => {
   const service = readFileSync(new URL("../src/lib/games/rps-service.ts", import.meta.url), "utf8");

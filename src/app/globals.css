@@ -345,12 +345,31 @@ html[data-bc-seasonal-background="true"] :where(.bc-app-shell, .bc-dashboard-she
     #0d1720;
 }
 
-.bc-rps-ready img {
-  animation: bc-rps-idle 3s ease-in-out infinite alternate;
+.bc-rps-hand {
+  transform-origin: 50% 85%;
 }
 
-@keyframes bc-rps-idle {
-  to { transform: translateY(-5px); }
+.bc-rps-hand-right img {
+  transform: scaleX(-1);
+}
+
+.bc-rps-counting .bc-rps-hand {
+  animation: bc-rps-shake 1s ease-in-out infinite;
+}
+
+.bc-rps-revealed .bc-rps-hand {
+  animation: bc-rps-reveal 260ms ease-out both;
+}
+
+@keyframes bc-rps-shake {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  35% { transform: translateY(-13px) rotate(-7deg); }
+  65% { transform: translateY(5px) rotate(4deg); }
+}
+
+@keyframes bc-rps-reveal {
+  from { transform: scale(.9); opacity: .65; }
+  to { transform: scale(1); opacity: 1; }
 }
 
 .bc-rps-choice[aria-pressed="true"] {
@@ -358,7 +377,8 @@ html[data-bc-seasonal-background="true"] :where(.bc-app-shell, .bc-dashboard-she
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bc-rps-ready img { animation: none; }
+  .bc-rps-counting .bc-rps-hand,
+  .bc-rps-revealed .bc-rps-hand { animation: none; }
 }
 
 .bc-seasonal-chat-background {
