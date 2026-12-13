@@ -4,15 +4,25 @@ import { join } from "node:path";
 import test from "node:test";
 
 const composeFiles = ["docker-compose.instance.yml", "docker-compose.staging.yml"];
+const mediaProgram = readFileSync(join(process.cwd(), "scripts", "media-program.sh"), "utf8");
 
 for (const composeFile of composeFiles) {
   test(`${composeFile} writes rolling live HLS playlists`, () => {
-    const content = readFileSync(join(process.cwd(), composeFile), "utf8");
+    const content = `${readFileSync(join(process.cwd(), composeFile), "utf8")}\n${mediaProgram}`;
 
     assert.match(content, /-hls_flags [^\n]*omit_endlist/, "live playlists must not emit EXT-X-ENDLIST while OBS is connected");
     assert.match(content, /-hls_segment_type mpegts/, "MPEG-TS segments are more tolerant for long-running live playback");
     assert.match(content, /-hls_start_number_source epoch/, "epoch sequence numbers avoid browser cache collisions after reconnects");
     assert.doesNotMatch(content, /-hls_segment_type fmp4/, "fMP4 live segments previously caused finite-playback failures");
+  });
+
+  test(`${composeFile} connects the Auto DJ programme worker to shared media storage`, () => {
+    const content = readFileSync(join(process.cwd(), composeFile), "utf8");
+
+    assert.match(content, /AUTO_DJ_NEXT_URL: http:\/\/app:3000\/internal\/stream\/auto-dj\/next/);
+    assert.match(content, /AUTO_DJ_RECORDING_URL: http:\/\/app:3000\/internal\/stream\/auto-dj\/recording/);
+    assert.match(content, /media-program\.sh:\/usr\/local\/bin\/media-program\.sh:ro/);
+    assert.match(content, /:\/media\r?\n/);
   });
 
   test(`${composeFile} enforces restream keyframes for external RTMP platforms`, () => {

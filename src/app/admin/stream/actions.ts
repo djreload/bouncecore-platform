@@ -16,6 +16,7 @@ import {
   type RestreamTargetSlot
 } from "@/lib/stream/restream-settings";
 import { updateStreamPlaybackSettings } from "@/lib/stream/stream-playback-settings-service";
+import { addAutoDjUpload, updateAutoDjItem, updateAutoDjOptions } from "@/lib/stream/auto-dj-service";
 import { ensureDefaultStreamProfiles, updateStreamProfile } from "@/lib/stream/stream-profile-service";
 import { streamStatusOptions, type ChannelStatus } from "@/lib/stream/stream-status";
 import type { AdminStreamActionState } from "@/app/admin/stream/state";
@@ -193,6 +194,58 @@ export async function adminStreamAction(
       return {
         status: "success",
         message: "Live player settings updated."
+      };
+    }
+
+    if (intent === "update-auto-dj") {
+      await updateAutoDjOptions(
+        {
+          enabled: formBoolean(formData, "enabled"),
+          recordLiveSets: formBoolean(formData, "recordLiveSets")
+        },
+        actor.id
+      );
+      revalidateStreamViews();
+
+      return {
+        status: "success",
+        message: "Auto DJ settings updated."
+      };
+    }
+
+    if (intent === "add-auto-dj-upload") {
+      await addAutoDjUpload(
+        {
+          fileUrl: formString(formData, "fileUrl"),
+          title: formString(formData, "title")
+        },
+        actor.id
+      );
+      revalidateStreamViews();
+
+      return {
+        status: "success",
+        message: "Video added to the Auto DJ playlist."
+      };
+    }
+
+    if (intent === "update-auto-dj-item") {
+      const itemAction = formString(formData, "itemAction");
+
+      if (!["delete", "disable", "enable", "move-down", "move-up"].includes(itemAction)) {
+        throw new Error("Invalid Auto DJ playlist action.");
+      }
+
+      await updateAutoDjItem(
+        formString(formData, "itemId"),
+        itemAction as "delete" | "disable" | "enable" | "move-down" | "move-up",
+        actor.id
+      );
+      revalidateStreamViews();
+
+      return {
+        status: "success",
+        message: itemAction === "delete" ? "Auto DJ video deleted." : "Auto DJ playlist updated."
       };
     }
 

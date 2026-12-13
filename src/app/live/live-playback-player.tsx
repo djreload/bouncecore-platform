@@ -478,7 +478,7 @@ function LivePlayerControls({
           type="button"
         >
           <span className={cn("h-2 w-2 rounded-full", atLiveEdge && status === "live" ? "bg-red-500" : "bg-white/45")} />
-          Live
+          {status === "auto-dj" ? "Auto DJ" : "Live"}
         </button>
         <div className="ml-auto flex items-center gap-1">
           <span className="hidden items-center gap-1.5 px-2 text-xs font-semibold text-white/85 sm:inline-flex">

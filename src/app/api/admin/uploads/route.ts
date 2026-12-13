@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getApiUserWithPermission } from "@/lib/auth/guards";
 import type { Permission } from "@/lib/auth/rbac";
+import { saveAutoDjVideoStream } from "@/lib/media/auto-dj-media";
 import {
   saveOptionalBrandingImageUpload,
   saveOptionalAndroidApkUpload,
@@ -111,6 +112,34 @@ export async function POST(request: Request) {
 
     if (!adminUser) {
       return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+    }
+
+    const requestUrl = new URL(request.url);
+
+    if (requestUrl.searchParams.get("kind") === "auto-dj-video") {
+      const user = await getApiUserWithPermission("stream.settings.manage");
+
+      if (!user) {
+        return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+      }
+
+      if (!request.body) {
+        return NextResponse.json({ error: "Choose a file to upload." }, { status: 400 });
+      }
+
+      const { searchParams } = requestUrl;
+      const result = await saveAutoDjVideoStream({
+        actorId: user.id,
+        uploadId: searchParams.get("uploadId"),
+        offset: Number(searchParams.get("offset")),
+        total: Number(searchParams.get("total")),
+        contentLength: Number(request.headers.get("content-length")),
+        contentType: request.headers.get("content-type") ?? "",
+        filename: searchParams.get("filename") ?? "",
+        stream: request.body
+      });
+
+      return NextResponse.json(result);
     }
 
     const formData = await request.formData();

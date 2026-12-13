@@ -2,6 +2,8 @@ import "./account-deletion.test.mjs";
 import "./admin-password-reset.test.mjs";
 import "./admin-track-delete.test.mjs";
 import "./android-webview-file-upload.test.mjs";
+import "./auto-dj-media.test.mjs";
+import "./auto-dj.test.mjs";
 import "./active-ingest-state.test.mjs";
 import "./app-url.test.mjs";
 import "./authenticated-smoke-check.test.mjs";

@@ -15,6 +15,7 @@ import { getStreamPlaybackSettings } from "@/lib/stream/stream-playback-settings
 import { streamStatusOptions, type ChannelStatus } from "@/lib/stream/stream-status";
 import { getLiveViewerPresenceCount } from "@/lib/presence/live-viewer-presence";
 import type { StreamPlaybackSettings } from "@/lib/stream/stream-playback-settings";
+import { getAutoDjPublicState } from "@/lib/stream/auto-dj-service";
 
 export type StreamChannelInput = {
   channelId?: string;
@@ -161,12 +162,14 @@ export async function getAdminStreamControlData() {
   await ensureDefaultStreamProfiles();
 
   const [
+    { settings: autoDjSettings },
     channels,
     playbackSettings,
     provider,
     restreamSettings,
     streamProfiles
   ] = await Promise.all([
+    getAutoDjPublicState(),
     prisma.streamChannel.findMany({
       orderBy: {
         slug: "asc"
@@ -191,6 +194,7 @@ export async function getAdminStreamControlData() {
   ]);
 
   return {
+    autoDjSettings,
     channels: channels.map(toSummary),
     playbackSettings,
     provider,
@@ -404,8 +408,9 @@ export async function updateStreamChannel(input: StreamChannelInput, actorId: st
 }
 
 export async function getPublicLiveState(): Promise<PublicLiveState> {
-  const [provider, defaultProfile, liveViewerCount, playbackSettings] = await Promise.all([
+  const [provider, autoDj, defaultProfile, liveViewerCount, playbackSettings] = await Promise.all([
     getProviderSnapshot(),
+    getAutoDjPublicState(),
     getDefaultStreamProfile(),
     getLiveViewerPresenceCount(),
     getStreamPlaybackSettings()
@@ -420,9 +425,12 @@ export async function getPublicLiveState(): Promise<PublicLiveState> {
         streamProfile: true
       }
     });
-    const status = provider.status !== "offline" ? provider.status : channel?.status ?? provider.status;
+    const autoDjPlaybackUrl = autoDj.playbackUrl ?? channel?.playbackUrl ?? provider.playbackUrl;
+    const autoDjActive = provider.status === "offline" && !provider.activeIngests.length && autoDj.active && Boolean(autoDjPlaybackUrl);
+    const status = provider.status !== "offline" ? provider.status : autoDjActive ? "auto-dj" : channel?.status ?? provider.status;
     const viewerCount = status === "offline" ? 0 : Math.max(provider.viewerCount, liveViewerCount);
     const offlineImageUrl = resolveStreamOfflineImageUrl(channel?.offlineImageUrl);
+    const playbackUrl = autoDjActive ? autoDjPlaybackUrl : channel?.playbackUrl ?? provider.playbackUrl;
 
     return {
       activeIngests: provider.activeIngests,
@@ -438,21 +446,23 @@ export async function getPublicLiveState(): Promise<PublicLiveState> {
         : null,
       provider,
       status,
-      playbackUrl: channel?.playbackUrl ?? provider.playbackUrl,
+      playbackUrl,
       offlineImageUrl,
       playbackSettings,
       viewerCount,
       health: provider.health
     };
   } catch {
-    const viewerCount = provider.status === "offline" ? 0 : Math.max(provider.viewerCount, liveViewerCount);
+    const autoDjActive = provider.status === "offline" && !provider.activeIngests.length && autoDj.active && Boolean(autoDj.playbackUrl);
+    const status = autoDjActive ? "auto-dj" : provider.status;
+    const viewerCount = status === "offline" ? 0 : Math.max(provider.viewerCount, liveViewerCount);
 
     return {
       activeIngests: provider.activeIngests,
       channel: null,
       provider,
-      status: provider.status,
-      playbackUrl: provider.playbackUrl,
+      status,
+      playbackUrl: autoDjActive ? autoDj.playbackUrl : provider.playbackUrl,
       offlineImageUrl: defaultStreamOfflineImageUrl,
       playbackSettings,
       viewerCount,

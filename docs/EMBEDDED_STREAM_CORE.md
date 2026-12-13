@@ -65,6 +65,14 @@ The independent `media-restreamer` and `media-restreamer-secondary` workers read
 
 The adaptive primary player uses `/hls/` on port `18889`. The muted secondary-DJ picture-in-picture player uses `/hls-secondary/`, proxied to stream-core on port `18088`; stream-core resolves the opaque ingest ID to MediaMTX internally so the DJ stream key path never enters browser-visible playback URLs.
 
+## Auto DJ offline programme
+
+The stream dashboard includes an opt-in Auto DJ section. Its two switches independently enable offline playlist playback and recording of completed primary live sets. Uploaded MP4s remain in the playlist until an administrator deletes them. Recorded live sets are added automatically, and only the oldest live replay is deleted when a sixth recording completes, so the newest five live sets are retained.
+
+The `media-transcoder` service now runs `scripts/media-program.sh`. Live ingest always has priority. While offline, the worker requests the next enabled playlist item and plays it in real time through the same adaptive HLS URL. It checks for a returning live ingest every two seconds and stops the replay before switching back to live input. The worker mounts the uploads volume at `/media` so uploaded videos can be read and live recordings can be written into `/uploads/auto-dj/`.
+
+`AUTO_DJ_PUBLIC_PLAYBACK_URL` defaults to the configured transcoder HLS URL. `AUTO_DJ_MAX_UPLOAD_BYTES` defaults to 8 GiB per file. The dashboard sends MP4s in 16 MiB chunks so the existing 512 MiB proxy limit can stay in place. Use videos with an audio track.
+
 Mutating endpoints require `Authorization: Bearer <STREAM_CORE_INTERNAL_TOKEN>` or `x-internal-stream-token`.
 
 ## Ingest Heartbeat Example

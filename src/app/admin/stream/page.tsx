@@ -2,6 +2,7 @@ import { AdminShell } from "@/components/layout/admin-shell";
 import { AdminStreamControlPanel } from "@/app/admin/stream/stream-control-panel";
 import type {
   AdminRestreamSettingsRow,
+  AdminAutoDjSettingsRow,
   AdminStreamChannelRow,
   AdminStreamPlaybackSettingsRow,
   AdminStreamProfileRow
@@ -23,6 +24,7 @@ export default async function AdminStreamPage({ searchParams }: AdminStreamPageP
   await requireUserPermission("stream.dashboard");
   const params = searchParams ? await searchParams : {};
   const {
+    autoDjSettings,
     channels,
     playbackSettings,
     provider,
@@ -44,6 +46,7 @@ export default async function AdminStreamPage({ searchParams }: AdminStreamPageP
   const profileRows: AdminStreamProfileRow[] = streamProfiles;
   const restreamSettingsRows: AdminRestreamSettingsRow[] = restreamSettings;
   const playbackSettingsRow: AdminStreamPlaybackSettingsRow = playbackSettings;
+  const autoDjSettingsRow: AdminAutoDjSettingsRow = autoDjSettings;
 
   return (
     <AdminShell
@@ -51,6 +54,7 @@ export default async function AdminStreamPage({ searchParams }: AdminStreamPageP
       description="Database-backed live channel control, public playback status, and stream-provider boundary visibility."
     >
       <AdminStreamControlPanel
+        autoDjSettings={autoDjSettingsRow}
         channels={channelRows}
         playbackSettings={playbackSettingsRow}
         provider={provider}

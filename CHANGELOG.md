@@ -1,5 +1,7 @@
 # Changelog
 
+- Added opt-in Auto DJ recording and offline playout: the newest five completed live sets are retained automatically, administrator-uploaded MP4s remain until deleted, live ingest pre-empts replays, and the stream dashboard can enable, reorder, disable, or remove playlist entries.
+
 - Shortened the Rock, Paper, Scissors hand-shaking reveal countdown to 1.25 seconds, synchronized its three beats and finite animation with the server deadline, and kept the result-reading pause and reduced-motion support unchanged.
 
 - Rock, Paper, Scissors now locks in immediately when a hand is chosen, with no extra confirmation button. Matches are best of five (first to three wins), ties replay, and the match timer allows five minutes while retaining the secret animated reveal.

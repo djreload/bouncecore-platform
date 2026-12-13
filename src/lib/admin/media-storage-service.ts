@@ -108,6 +108,10 @@ async function scanUploadDirectory(rootPath: string, currentPath = rootPath): Pr
     }
 
     const fileStat = await stat(entryPath);
+    if (uploadPath === "/uploads/auto-dj/.on-air") continue;
+    // Skip active writes. Abandoned partial files become eligible for cleanup after an hour.
+    if (uploadPath.startsWith("/uploads/auto-dj/") && entry.name.startsWith(".") &&
+        Date.now() - fileStat.mtimeMs < 60 * 60 * 1000) continue;
 
     files.push({
       modifiedAt: fileStat.mtime.toISOString(),
@@ -239,7 +243,8 @@ export async function getAdminMediaStorageManifest(generatedAt = new Date()): Pr
 
 export async function cleanAdminOrphanUploads(actor: CurrentUser): Promise<AdminMediaStorageCleanupResult> {
   const files = await getMediaStorageFileSummaries();
-  const orphanCandidates = sortBySizeDesc(files.filter((file) => file.status === "orphan"));
+  const orphanCandidates = sortBySizeDesc(files.filter((file) => file.status === "orphan" &&
+    (!file.path.startsWith("/uploads/auto-dj/") || Date.now() - Date.parse(file.modifiedAt) > 60_000)));
   const result: AdminMediaStorageCleanupResult = {
     deletedFiles: 0,
     deletedSizeBytes: 0,
