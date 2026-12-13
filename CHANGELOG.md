@@ -1,6 +1,6 @@
 # Changelog
 
-- Added opt-in Auto DJ recording and offline playout: the newest five completed live sets are retained automatically, administrator-uploaded MP4s remain until deleted, live ingest pre-empts replays, and the stream dashboard can enable, reorder, disable, or remove playlist entries.
+- Added Auto DJ under Live Streaming in the admin dashboard. It keeps five recorded sets alongside permanent MP4 uploads, labels replays and crossfades picture and audio when a DJ connects.
 
 - Shortened the Rock, Paper, Scissors hand-shaking reveal countdown to 1.25 seconds, synchronized its three beats and finite animation with the server deadline, and kept the result-reading pause and reduced-motion support unchanged.
 

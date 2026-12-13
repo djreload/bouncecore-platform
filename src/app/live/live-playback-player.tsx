@@ -425,10 +425,10 @@ function LivePlayerControls({
       data-controls-visible={controlsVisible || qualityMenuOpen ? "true" : "false"}
       data-live-player-controls
     >
-      <div className="hidden items-start justify-between gap-4 bg-black/65 px-4 py-2 text-white sm:flex">
+      <div className={cn("hidden items-start justify-between gap-4 bg-black/65 px-4 py-2 text-white sm:flex", status === "auto-dj" && "sm:mr-[16%] sm:self-start")}>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold sm:text-base">{title}</p>
-          <p className="mt-0.5 text-[11px] text-white/75">Live broadcast</p>
+          <p className="mt-0.5 text-[11px] text-white/75">{status === "auto-dj" ? "Auto DJ replay" : "Live broadcast"}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5 rounded bg-black/55 px-2 py-1 text-xs font-semibold">
           <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -474,7 +474,7 @@ function LivePlayerControls({
         <button
           className="bc-focus-ring ml-0.5 inline-flex h-9 shrink-0 items-center gap-1.5 rounded px-2 text-xs font-black uppercase hover:bg-white/15"
           onClick={jumpToLive}
-          title="Jump to live"
+          title={status === "auto-dj" ? "Jump to current replay position" : "Jump to live"}
           type="button"
         >
           <span className={cn("h-2 w-2 rounded-full", atLiveEdge && status === "live" ? "bg-red-500" : "bg-white/45")} />
@@ -813,7 +813,7 @@ export function LivePlaybackPlayer({
     >
       {canAttemptPlayback && primaryPlaybackUrl ? (
         <div
-          aria-label={primarySource?.presenterName ? `${primarySource.presenterName} primary stream` : "Primary live stream"}
+          aria-label={liveState.status === "auto-dj" ? "Auto DJ replay" : primarySource?.presenterName ? `${primarySource.presenterName} primary stream` : "Primary live stream"}
           className="absolute inset-0 bg-black"
           data-live-primary-video-slot="true"
           key="live"

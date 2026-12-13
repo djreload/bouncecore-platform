@@ -67,9 +67,9 @@ The adaptive primary player uses `/hls/` on port `18889`. The muted secondary-DJ
 
 ## Auto DJ offline programme
 
-The stream dashboard includes an opt-in Auto DJ section. Its two switches independently enable offline playlist playback and recording of completed primary live sets. Uploaded MP4s remain in the playlist until an administrator deletes them. Recorded live sets are added automatically, and only the oldest live replay is deleted when a sixth recording completes, so the newest five live sets are retained.
+Open **Admin → Live Streaming → Auto DJ** (`/admin/auto-dj`) with the `stream.settings.manage` permission. Playback and recording are independent and start switched off. Uploaded MP4s stay in the playlist until an administrator deletes them. When a sixth recording finishes, the oldest recording is deleted to keep the five newest sets.
 
-The `media-transcoder` service now runs `scripts/media-program.sh`. Live ingest always has priority. While offline, the worker requests the next enabled playlist item and plays it in real time through the same adaptive HLS URL. It checks for a returning live ingest every two seconds and stops the replay before switching back to live input. The worker mounts the uploads volume at `/media` so uploaded videos can be read and live recordings can be written into `/uploads/auto-dj/`.
+The `media-transcoder` service runs `scripts/media-program.sh`. It cycles through enabled videos using the same adaptive HLS URL and adds a REPLAY badge in the top right of every quality. It checks for a live DJ every two seconds. When a DJ connects, the worker continues from the last published replay segment and crossfades picture and sound into the live set over 1.2 seconds. If the replay file is unavailable the live input fades in on its own. The worker mounts uploads at `/media` and records the original live input without the badge or transition.
 
 `AUTO_DJ_PUBLIC_PLAYBACK_URL` defaults to the configured transcoder HLS URL. `AUTO_DJ_MAX_UPLOAD_BYTES` defaults to 8 GiB per file. The dashboard sends MP4s in 16 MiB chunks so the existing 512 MiB proxy limit can stay in place. Use videos with an audio track.
 

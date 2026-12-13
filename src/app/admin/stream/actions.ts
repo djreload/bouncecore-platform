@@ -100,6 +100,7 @@ function playbackSettingsInput(formData: FormData) {
 }
 
 function revalidateStreamViews() {
+  revalidatePath("/admin/auto-dj");
   revalidatePath("/admin/stream");
   revalidatePath("/admin/stream-sessions");
   revalidatePath("/live");

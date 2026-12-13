@@ -70,11 +70,11 @@ export function AutoDjControlPanel({ settings }: AutoDjControlPanelProps) {
     <section className="rounded-md border border-bc-line bg-bc-panel p-5" data-auto-dj-control-panel>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Badge tone={settings.enabled ? "acid" : "muted"}>Auto DJ</Badge>
-          <h3 className="mt-4 text-2xl font-black">Offline programme playlist</h3>
+          <Badge tone={settings.enabled ? "acid" : "muted"}>{settings.enabled ? "Playback enabled" : "Playback off"}</Badge>
+          <h2 className="mt-4 text-2xl font-black">Replay playlist</h2>
           <p className="mt-2 max-w-3xl text-sm text-bc-muted">
-            Live video always takes priority. When the primary livestream ends, the HLS output rotates through enabled uploads and
-            retained live replays. Only live recordings are automatically limited to the newest five.
+            Auto DJ cycles through enabled videos in order. Viewers see a Replay badge until the picture and sound
+            fade into the next live set. Uploaded MP4s stay in the playlist until you delete them.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -107,7 +107,7 @@ export function AutoDjControlPanel({ settings }: AutoDjControlPanelProps) {
           <input className="mt-0.5 h-4 w-4 accent-bc-electric" defaultChecked={settings.enabled} name="enabled" type="checkbox" />
           <span>
             <span className="block font-semibold">Play Auto DJ while offline</span>
-            <span className="mt-1 block text-bc-muted">Expose the programme HLS feed whenever no live ingest is active.</span>
+            <span className="mt-1 block text-bc-muted">Play the playlist whenever no DJ is live.</span>
           </span>
         </label>
         <label className="flex items-start gap-3 text-sm text-white">

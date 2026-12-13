@@ -16,6 +16,17 @@ test("dashboard navigation chooses the most specific active route", () => {
   assert.equal(findActiveNavigationItem(adminNavigation, "/admin/payments/webhooks/event-1")?.href, "/admin/payments");
 });
 
+test("Auto DJ has its own permission-protected Live Streaming page", () => {
+  const item = findActiveNavigationItem(adminNavigation, "/admin/auto-dj");
+  assert.equal(item?.label, "Auto DJ");
+  assert.equal(item.group, "Live Streaming");
+  assert.equal(item.requiredPermission, "stream.settings.manage");
+  const page = readFileSync(join(process.cwd(), "src/app/admin/auto-dj/page.tsx"), "utf8");
+  assert.match(page, /requireUserPermission\("stream.settings.manage"\)/);
+  assert.match(page, /<AutoDjControlPanel/);
+  assert.doesNotMatch(readFileSync(join(process.cwd(), "src/app/admin/stream/stream-control-panel.tsx"), "utf8"), /AutoDjControlPanel/);
+});
+
 test("account and admin shells use compact grouped navigation", () => {
   const groupedNav = readFileSync(join(process.cwd(), "src/components/navigation/grouped-nav.tsx"), "utf8");
   const accountShell = readFileSync(join(process.cwd(), "src/components/layout/dashboard-shell.tsx"), "utf8");

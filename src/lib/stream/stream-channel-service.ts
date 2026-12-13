@@ -162,14 +162,12 @@ export async function getAdminStreamControlData() {
   await ensureDefaultStreamProfiles();
 
   const [
-    { settings: autoDjSettings },
     channels,
     playbackSettings,
     provider,
     restreamSettings,
     streamProfiles
   ] = await Promise.all([
-    getAutoDjPublicState(),
     prisma.streamChannel.findMany({
       orderBy: {
         slug: "asc"
@@ -194,7 +192,6 @@ export async function getAdminStreamControlData() {
   ]);
 
   return {
-    autoDjSettings,
     channels: channels.map(toSummary),
     playbackSettings,
     provider,

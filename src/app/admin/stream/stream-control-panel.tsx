@@ -7,7 +7,6 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { adminStreamAction } from "@/app/admin/stream/actions";
 import {
   initialAdminStreamActionState,
-  type AdminAutoDjSettingsRow,
   type AdminStreamActionState,
   type AdminRestreamSettingsRow,
   type AdminStreamChannelRow,
@@ -19,10 +18,8 @@ import { uploadAdminMedia } from "@/lib/media/admin-upload-client";
 import { streamStatusOptions } from "@/lib/stream/stream-status";
 import { streamPlaybackBufferLimits } from "@/lib/stream/stream-playback-settings";
 import { ManualRestreamOutputs } from "@/app/admin/stream/manual-restream-outputs";
-import { AutoDjControlPanel } from "@/app/admin/stream/auto-dj-control-panel";
 
 type AdminStreamControlPanelProps = {
-  autoDjSettings: AdminAutoDjSettingsRow;
   channels: AdminStreamChannelRow[];
   playbackSettings: AdminStreamPlaybackSettingsRow;
   provider: AdminStreamProviderState;
@@ -61,7 +58,6 @@ function matchesRepairFilter(channel: AdminStreamChannelRow, filter: AdminStream
 }
 
 export function AdminStreamControlPanel({
-  autoDjSettings,
   channels,
   playbackSettings,
   provider,
@@ -170,8 +166,6 @@ export function AdminStreamControlPanel({
       </section>
 
       <ManualRestreamOutputs formAction={formAction} pending={pending} targets={restreamSettings} />
-
-      <AutoDjControlPanel settings={autoDjSettings} />
 
       <section className="rounded-md border border-bc-line bg-bc-panel p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">

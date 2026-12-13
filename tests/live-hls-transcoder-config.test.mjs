@@ -6,6 +6,18 @@ import test from "node:test";
 const composeFiles = ["docker-compose.instance.yml", "docker-compose.staging.yml"];
 const mediaProgram = readFileSync(join(process.cwd(), "scripts", "media-program.sh"), "utf8");
 
+test("Auto DJ labels the replay and blends picture and sound into the live HLS feed", () => {
+  assert.match(mediaProgram, /drawtext=.*text=REPLAY/);
+  assert.match(mediaProgram, /\$badge\[video\]/);
+  assert.match(mediaProgram, /fade=t=out:d=\$fade:alpha=1/);
+  assert.match(mediaProgram, /overlay=eof_action=pass:repeatlast=0/);
+  assert.match(mediaProgram, /afade=t=in:d=\$fade/);
+  assert.match(mediaProgram, /afade=t=out:d=\$fade/);
+  assert.match(mediaProgram, /amix=inputs=2:duration=first:normalize=0/);
+  assert.match(mediaProgram, /\+append_list/);
+  assert.match(mediaProgram, /-map 0:v:0 -map 0:a:0 -c copy/, "record only the original live input");
+});
+
 for (const composeFile of composeFiles) {
   test(`${composeFile} writes rolling live HLS playlists`, () => {
     const content = `${readFileSync(join(process.cwd(), composeFile), "utf8")}\n${mediaProgram}`;
