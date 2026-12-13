@@ -7,6 +7,7 @@ export type IconName =
   | "calendar"
   | "credit-card"
   | "download"
+  | "gamepad"
   | "gauge"
   | "gift"
   | "headphones"
@@ -47,6 +48,7 @@ export const publicNavigation: NavigationItem[] = [
   { label: "Home", href: "/", icon: "home" },
   { label: "Live", href: "/live", icon: "radio" },
   { label: "Chat", href: "/chat", icon: "message" },
+  { label: "Games", href: "/games", icon: "gamepad" },
   { label: "DJs", href: "/djs", icon: "headphones" },
   { label: "Producers", href: "/producers", icon: "music" },
   { label: "Music", href: "/music", icon: "star" },
@@ -58,12 +60,16 @@ export const publicNavigation: NavigationItem[] = [
 export const accountNavigation: NavigationItem[] = [
   { label: "Overview", href: "/account", icon: "layout", group: "Account" },
   { label: "Profile", href: "/account/profile", icon: "user", group: "Account" },
+  { label: "Private messages", href: "/account/messages", icon: "message", group: "Account" },
   { label: "Orders", href: "/account/orders", icon: "package", group: "Commerce" },
   { label: "Downloads", href: "/account/downloads", icon: "download", group: "Commerce" },
   { label: "Stars", href: "/account/rewards", icon: "star", group: "Supporter" },
-  { label: "Notifications", href: "/account/notifications", icon: "bell", group: "Account" },
-  { label: "Security", href: "/account/security", icon: "lock", group: "Account" },
-  { label: "Settings", href: "/account/settings", icon: "settings", group: "Account" }
+  { label: "Settings home", href: "/account/settings", icon: "settings", group: "Preferences" },
+  { label: "Notification inbox", href: "/account/notifications", icon: "bell", group: "Preferences" },
+  { label: "Notification delivery", href: "/account/preferences", icon: "bell", group: "Preferences" },
+  { label: "Security", href: "/account/security", icon: "lock", group: "Preferences" },
+  { label: "Resource monitor", href: "/account/performance", icon: "gauge", group: "Preferences" },
+  { label: "Privacy & data", href: "/account/privacy", icon: "shield", group: "Preferences" }
 ];
 
 export const accountFeatureNavigation: NavigationItem[] = [
@@ -104,10 +110,13 @@ export const adminNavigation: NavigationItem[] = [
   { label: "Permissions", href: "/admin/permissions", icon: "lock", group: "Users & Access", requiredRoles: ["owner", "admin"] },
   { label: "VIP supporters", href: "/admin/supporters", icon: "sparkles", group: "Users & Access", requiredRoles: ["owner", "admin"] },
   { label: "Stream dashboard", href: "/admin/stream", icon: "radio", group: "Live Streaming", requiredRoles: ["owner", "admin"] },
+  { label: "Auto DJ", href: "/admin/auto-dj", icon: "music", group: "Live Streaming", requiredPermission: "stream.settings.manage" },
   { label: "Stream keys", href: "/admin/stream-keys", icon: "key", group: "Live Streaming", requiredRoles: ["owner", "admin"] },
   { label: "Stream sessions", href: "/admin/stream-sessions", icon: "activity", group: "Live Streaming", requiredRoles: ["owner", "admin"] },
   { label: "Schedules", href: "/admin/schedules", icon: "calendar", group: "Live Streaming", requiredRoles: ["owner", "admin"] },
   { label: "Chatrooms", href: "/admin/chatrooms", icon: "message", group: "Chat & Moderation", requiredPermission: "moderation.use" },
+  { label: "Rave War diagnostics", href: "/admin/rave-wars", icon: "activity", group: "Chat & Moderation", requiredPermission: "settings.manage" },
+  { label: "Rave War levels", href: "/admin/rave-war-levels", icon: "layout", group: "Chat & Moderation", requiredPermission: "settings.manage" },
   { label: "Chat assets", href: "/admin/chat-assets", icon: "sparkles", group: "Chat & Moderation", requiredRoles: ["owner", "admin"] },
   { label: "Reports", href: "/admin/reports", icon: "shield", group: "Chat & Moderation", requiredPermission: "moderation.use" },
   { label: "Bans", href: "/admin/bans", icon: "lock", group: "Chat & Moderation", requiredPermission: "moderation.use" },
@@ -126,6 +135,7 @@ export const adminNavigation: NavigationItem[] = [
   { label: "Pages", href: "/admin/pages", icon: "layout", group: "Site & Design", requiredRoles: ["owner", "admin"] },
   { label: "Menus", href: "/admin/menus", icon: "search", group: "Site & Design", requiredRoles: ["owner", "admin"] },
   { label: "Themes", href: "/admin/themes", icon: "palette", group: "Site & Design", requiredRoles: ["owner", "admin"] },
+  { label: "Seasonal decorations", href: "/admin/seasonal", icon: "sparkles", group: "Site & Design", requiredPermission: "site.manage" },
   {
     label: "General settings",
     href: "/admin/settings",
@@ -146,10 +156,51 @@ export const adminNavigation: NavigationItem[] = [
   { label: "Integrations", href: "/admin/integrations", icon: "activity", group: "Settings", requiredRoles: ["owner", "admin"] }
 ];
 
+export const navigationGroupDescriptions: Record<string, string> = {
+  Account: "Account overview and public profile identity.",
+  Commerce: "Orders you placed and music files you own.",
+  Supporter: "Your star wallet, purchases, and supporter activity.",
+  Preferences: "Notifications, security, performance, privacy, and data controls.",
+  "Assigned features": "Workspaces unlocked by your account roles.",
+  Overview: "System status, activity, and operational checks.",
+  "Users & Access": "Accounts, roles, permissions, and VIP access.",
+  "Live Streaming": "Stream dashboard, Auto DJ, keys, sessions and schedules.",
+  "Chat & Moderation": "Rooms, uploads, reports, and enforcement tools.",
+  Games: "Standalone game services, player access, and runtime configuration.",
+  "Music Marketplace": "Producer submissions and public track catalogue.",
+  "Merch Shop": "Products, customer orders, and fulfilment.",
+  "Payments & Money": "Payment providers, stars, transactions, and payouts.",
+  Rewards: "Spin wheels, prizes, and outstanding claims.",
+  "Mobile App": "Android configuration, push delivery, and notification logs.",
+  "Site & Design": "Public pages, menus, branding, and visual themes.",
+  Settings: "General configuration, support, storage, and integrations.",
+  Streaming: "Your broadcast key, status, health, and schedule.",
+  Profile: "Public DJ or producer identity and setup guidance.",
+  Producer: "Tracks, sales, licences, and producer operations."
+};
+
 export function groupNavigation(items: NavigationItem[]) {
   return items.reduce<Record<string, NavigationItem[]>>((groups, item) => {
     const group = item.group ?? "Main";
     groups[group] = [...(groups[group] ?? []), item];
     return groups;
   }, {});
+}
+
+export function findActiveNavigationItem(items: NavigationItem[], pathname: string) {
+  return items
+    .filter((item) => {
+      if (pathname === item.href) {
+        return true;
+      }
+
+      const prefix = item.activePrefix ?? `${item.href.replace(/\/$/, "")}/`;
+      return item.href !== "/" && pathname.startsWith(prefix);
+    })
+    .sort((first, second) => {
+      const firstExact = pathname === first.href ? 1 : 0;
+      const secondExact = pathname === second.href ? 1 : 0;
+
+      return secondExact - firstExact || second.href.length - first.href.length;
+    })[0];
 }

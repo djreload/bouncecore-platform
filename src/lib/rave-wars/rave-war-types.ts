@@ -4,15 +4,34 @@ export const raveWarStatuses = ["pending", "active", "declined", "cancelled", "e
 
 export type RaveWarStatus = (typeof raveWarStatuses)[number];
 
+export const raveWarWeaponIds = [
+  "bazooka",
+  "grenade",
+  "shotgun",
+  "bass-bomb",
+  "glow-grenade",
+  "sheep-launcher",
+  "homing-bee",
+  "tnt-barrel",
+  "stink-sock"
+] as const;
+
+export type RaveWarWeaponId = (typeof raveWarWeaponIds)[number];
+
+export type RaveWarWeaponAmmo = Record<RaveWarWeaponId, number>;
+
 export type RaveWarPlayerState = {
   angle: number;
   color: string;
   displayName: string;
   facing: "left" | "right";
   health: number;
+  movementLeft: number;
   playerIndex: number;
   power: number;
+  selectedWeapon: RaveWarWeaponId;
   userId: string;
+  weaponAmmo: RaveWarWeaponAmmo;
   x: number;
   y: number;
 };
@@ -41,17 +60,27 @@ export type RaveWarLastShot = {
   power: number;
   shooterUserId: string;
   targetUserId: string;
+  weaponId: RaveWarWeaponId;
 };
 
 export type RaveWarState = {
   activeUserId: string | null;
+  challengeCostStars: number | null;
   craters: RaveWarTerrainCrater[];
   lastShot: RaveWarLastShot | null;
   levelKey: string;
   log: string[];
+  matchDurationSeconds: number;
   players: RaveWarPlayerState[];
+  processedActionIds: string[];
+  revision: number;
+  turnEndsAt: string | null;
+  turnDurationSeconds: number;
   turnNumber: number;
+  turnStartedAt: string | null;
   version: 1;
+  warEndsAt: string | null;
+  wind: number;
   winnerUserId: string | null;
 };
 
@@ -85,12 +114,15 @@ export type RaveWarSummary = {
 
 export type RaveWarChallengeSummary = {
   challengerDisplayName: string;
+  costStars: number | null;
   createdAt: string;
   currentUserRole: "challenger" | "target";
   expiresAt: string;
   id: string;
   levelName: string;
+  matchDurationSeconds: number;
   roomSlug: string;
   status: RaveWarStatus;
   targetDisplayName: string;
+  turnDurationSeconds: number;
 };

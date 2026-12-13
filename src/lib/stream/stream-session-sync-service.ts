@@ -224,12 +224,14 @@ export async function syncStreamProviderSnapshot(snapshot?: StreamProviderSnapsh
   }
 
   try {
+    const hostDisplayName = await getLiveNotificationHostDisplayName(snapshot);
+
     return {
       ...result,
       liveNotification: await queueStreamLiveNotifications({
         channelId: result.channelId,
         channelTitle: channel.title,
-        hostDisplayName: await getLiveNotificationHostDisplayName(snapshot),
+        hostDisplayName,
         sessionId: result.openSessionId
       })
     };

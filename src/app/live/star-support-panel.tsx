@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Star, Trophy } from "lucide-react";
+import { Crown, Star, Trophy } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
 import type { LiveStarSupportData } from "@/lib/stars/star-send-service";
 import { defaultStarAlertSettings, type StarAlertSettings } from "@/lib/stars/star-alert-settings";
 
@@ -155,6 +156,7 @@ function alertsEnabledForCurrentPath(settings: StarAlertSettings) {
 }
 
 export function StarSupportOverlay({ initialData }: StarSupportOverlayProps) {
+  const { effective: performancePreferences } = usePerformancePreferences();
   const [activeSend, setActiveSend] = useState<LiveStarSendAlert | null>(null);
   const [alertSettings, setAlertSettings] = useState(initialData?.alertSettings ?? defaultStarAlertSettings);
   const activeSendRef = useRef<LiveStarSendAlert | null>(null);
@@ -165,6 +167,9 @@ export function StarSupportOverlay({ initialData }: StarSupportOverlayProps) {
   const initializedRef = useRef(Boolean(initialData));
   const settingsRef = useRef(alertSettings);
   const activeAnimation = useMemo(() => (activeSend ? animationForSend(activeSend, alertSettings) : null), [activeSend, alertSettings]);
+  const alertPollMs = performancePreferences.realtimeUpdatesEnabled
+    ? alertSettings.pollMs
+    : Math.max(15_000, alertSettings.pollMs * 3);
 
   const playNextAlert = useCallback(() => {
     if (activeSendRef.current) {
@@ -267,7 +272,7 @@ export function StarSupportOverlay({ initialData }: StarSupportOverlayProps) {
     }
 
     void refresh();
-    const interval = window.setInterval(refresh, alertSettings.pollMs);
+    const interval = window.setInterval(refresh, alertPollMs);
 
     function handleVisibilityChange() {
       if (document.visibilityState === "hidden") {
@@ -285,7 +290,7 @@ export function StarSupportOverlay({ initialData }: StarSupportOverlayProps) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [alertSettings.pollMs, enqueueNewSends]);
+  }, [alertPollMs, enqueueNewSends]);
 
   useEffect(() => {
     return () => {
@@ -301,9 +306,9 @@ export function StarSupportOverlay({ initialData }: StarSupportOverlayProps) {
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[70] overflow-hidden" aria-live="polite">
-      <FloatingStarsEffect />
-      {activeAnimation === "confetti" || activeAnimation === "fireworks" ? <ConfettiEffect /> : null}
-      {activeAnimation === "fireworks" ? <FireworksEffect /> : null}
+      {performancePreferences.particlesEnabled ? <FloatingStarsEffect /> : null}
+      {performancePreferences.particlesEnabled && (activeAnimation === "confetti" || activeAnimation === "fireworks") ? <ConfettiEffect /> : null}
+      {performancePreferences.particlesEnabled && activeAnimation === "fireworks" ? <FireworksEffect /> : null}
       <div className="absolute inset-0 grid place-items-center px-4">
         <div className="bc-star-alert-card w-full max-w-xl rounded-md border border-bc-acid/50 bg-bc-ink/92 p-5 text-center shadow-2xl shadow-bc-acid/20 backdrop-blur sm:p-7">
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -322,7 +327,49 @@ export function StarSupportOverlay({ initialData }: StarSupportOverlayProps) {
   );
 }
 
-export function StarSupportLeaderboard({ initialData }: StarSupportPanelProps) {
+function StarLeaderboardCard({
+  description,
+  emptyMessage,
+  rows,
+  title,
+  variant
+}: {
+  description: string;
+  emptyMessage: string;
+  rows: LiveStarSupportData["leaderboard"];
+  title: string;
+  variant: "weekly" | "all-time";
+}) {
+  const Icon = variant === "weekly" ? Trophy : Crown;
+
+  return (
+    <div className="rounded-md border border-bc-line bg-bc-panel p-5">
+      <div className="flex items-center justify-between gap-3">
+        <Badge tone={variant === "weekly" ? "acid" : "pink"}>{variant === "weekly" ? "This week" : "All time"}</Badge>
+        <Icon className={variant === "weekly" ? "h-5 w-5 text-bc-acid" : "h-5 w-5 text-bc-pink"} aria-hidden="true" />
+      </div>
+      <h2 className="mt-4 text-xl font-black">{title}</h2>
+      <p className="mt-2 text-sm text-bc-muted">{description}</p>
+      <div className="mt-4 space-y-2">
+        {rows.map((row, index) => (
+          <div className="flex items-center justify-between gap-3 rounded-md border border-bc-line bg-bc-ink p-3" key={row.userId}>
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-bc-line bg-bc-panel text-sm font-black">
+                {index + 1}
+              </span>
+              <span className="truncate font-semibold">{row.displayName}</span>
+            </div>
+            <Badge tone={variant === "weekly" ? "acid" : "pink"}>{row.stars.toLocaleString("en-GB")}</Badge>
+          </div>
+        ))}
+        {!rows.length ? <p className="text-sm text-bc-muted">{emptyMessage}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+export function LiveStarLeaderboards({ initialData }: StarSupportPanelProps) {
+  const { effective: performancePreferences } = usePerformancePreferences();
   const [data, setData] = useState(initialData);
 
   useEffect(() => {
@@ -347,7 +394,7 @@ export function StarSupportLeaderboard({ initialData }: StarSupportPanelProps) {
       }
     }
 
-    const interval = window.setInterval(refresh, 5000);
+    const interval = window.setInterval(refresh, performancePreferences.realtimeUpdatesEnabled ? 5000 : 15_000);
     document.addEventListener("visibilitychange", refresh);
 
     return () => {
@@ -355,32 +402,24 @@ export function StarSupportLeaderboard({ initialData }: StarSupportPanelProps) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [performancePreferences.realtimeUpdatesEnabled]);
 
   return (
-    <div className="rounded-md border border-bc-line bg-bc-panel p-5">
-      <div className="flex items-center justify-between gap-3">
-        <Badge tone="acid">Stars sent</Badge>
-        <Trophy className="h-5 w-5 text-bc-acid" aria-hidden="true" />
-      </div>
-      <h2 className="mt-4 text-xl font-black">Weekly leaderboard</h2>
-      <p className="mt-2 text-sm text-bc-muted">
-        {data.totalStarsSent.toLocaleString("en-GB")} stars sent across {data.sendCount} live chat sends this week.
-      </p>
-      <div className="mt-4 space-y-2">
-        {data.leaderboard.map((row, index) => (
-          <div className="flex items-center justify-between gap-3 rounded-md border border-bc-line bg-bc-ink p-3" key={row.userId}>
-            <div className="flex items-center gap-3">
-              <span className="grid h-8 w-8 place-items-center rounded-md border border-bc-line bg-bc-panel text-sm font-black">
-                {index + 1}
-              </span>
-              <span className="font-semibold">{row.displayName}</span>
-            </div>
-            <Badge tone="acid">{row.stars.toLocaleString("en-GB")}</Badge>
-          </div>
-        ))}
-        {!data.leaderboard.length ? <p className="text-sm text-bc-muted">No stars have been sent this week yet.</p> : null}
-      </div>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <StarLeaderboardCard
+        description={`${data.totalStarsSent.toLocaleString("en-GB")} stars sent across ${data.sendCount} live chat sends this week.`}
+        emptyMessage="No stars have been sent this week yet."
+        rows={data.leaderboard}
+        title="Weekly stars leaderboard"
+        variant="weekly"
+      />
+      <StarLeaderboardCard
+        description="Top viewers across every recorded live chat star send."
+        emptyMessage="The all-time ranking starts with the first live chat star send."
+        rows={data.allTimeLeaderboard}
+        title="All Time stars leaderboard"
+        variant="all-time"
+      />
     </div>
   );
 }

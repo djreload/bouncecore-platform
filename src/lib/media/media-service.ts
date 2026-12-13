@@ -6,14 +6,17 @@ const publicUploadsRoot = path.join(process.cwd(), "public", "uploads");
 const maxPreviewMp3Bytes = 100 * 1024 * 1024;
 const maxImageBytes = 100 * 1024 * 1024;
 const maxChatImageBytes = 150 * 1024 * 1024;
+export const maxTemporaryChatAttachmentBytes = 150 * 1024 * 1024;
 const maxProfileAvatarBytes = 25 * 1024 * 1024;
 const maxDownloadBytes = 200 * 1024 * 1024;
 const maxAndroidApkBytes = 250 * 1024 * 1024;
+const maxThrowSoundBytes = 25 * 1024 * 1024;
 const genericUploadTypes = ["", "application/octet-stream", "binary/octet-stream"];
 const imageUploadExtensions = [".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".avif"];
 const imageUploadTypes = ["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/x-png", "image/webp", "image/gif", "image/avif"];
 const faviconUploadTypes = ["image/x-icon", "image/vnd.microsoft.icon", "image/ico", "image/icon"];
 const profileAvatarExtensions = [".jpg", ".jpeg", ".png"];
+const throwSoundUploadExtensions = [".mp3", ".wav", ".ogg", ".oga", ".webm", ".m4a", ".aac"];
 const mp3UploadTypes = [
   "audio/mpeg",
   "audio/mp3",
@@ -26,7 +29,23 @@ const mp3UploadTypes = [
   "binary/octet-stream",
   ""
 ];
+const throwSoundUploadTypes = [
+  ...mp3UploadTypes,
+  "audio/aac",
+  "audio/aacp",
+  "audio/mp4",
+  "audio/ogg",
+  "audio/vnd.wav",
+  "audio/wav",
+  "audio/wave",
+  "audio/webm",
+  "audio/x-m4a",
+  "audio/x-wav",
+  "application/ogg",
+  "video/webm"
+];
 const androidApkUploadTypes = ["application/vnd.android.package-archive", ...genericUploadTypes];
+const zipUploadTypes = ["application/zip", "application/x-zip-compressed", ...genericUploadTypes];
 
 type UploadKind =
   | "branding-images"
@@ -35,8 +54,10 @@ type UploadKind =
   | "profile-avatars"
   | "stream-offline-images"
   | "throw-sprites"
+  | "throw-sounds"
   | "chat-stickers"
   | "chat-emojis"
+  | "chat-attachments"
   | "mobile-apks"
   | "music-previews"
   | "music-downloads";
@@ -145,7 +166,68 @@ function sniffFaviconContentType(buffer: Buffer) {
   return sniffImageContentType(buffer);
 }
 
-function validateImageUpload(file: File, buffer: Buffer, label: string) {
+function sniffBitmapContentType(buffer: Buffer) {
+  return buffer.length >= 14 && buffer.toString("ascii", 0, 2) === "BM" ? "image/bmp" : null;
+}
+
+function isZipArchive(buffer: Buffer) {
+  if (buffer.length < 4 || buffer[0] !== 0x50 || buffer[1] !== 0x4b) {
+    return false;
+  }
+
+  const signature = buffer.readUInt16LE(2);
+  return signature === 0x0403 || signature === 0x0605 || signature === 0x0807;
+}
+
+export function safeChatAttachmentName(value: string, fallback: string) {
+  const basename = value.replace(/\\/g, "/").split("/").at(-1) ?? "";
+  const safe = basename
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 140);
+
+  return safe || fallback;
+}
+
+export function validateTemporaryChatAttachment(file: Pick<File, "name" | "type">, buffer: Buffer) {
+  const extension = fileExtension(file.name);
+  const contentType = normalizedContentType(file.type);
+  const bitmapType = sniffBitmapContentType(buffer);
+
+  if (extension === ".zip") {
+    if (!zipUploadTypes.includes(contentType) || !isZipArchive(buffer)) {
+      throw new Error("Chat ZIP attachment must contain a valid .zip archive.");
+    }
+
+    return {
+      contentType: "application/zip",
+      extension: ".zip",
+      kind: "file" as const
+    };
+  }
+
+  if (extension === ".bmp" || contentType === "image/bmp" || contentType === "image/x-ms-bmp" || bitmapType) {
+    if (!bitmapType) {
+      throw new Error("Chat image attachment must contain a valid BMP image.");
+    }
+
+    return {
+      contentType: "image/bmp",
+      extension: ".bmp",
+      kind: "image" as const
+    };
+  }
+
+  const image = validateImageUpload(file, buffer, "Chat image attachment");
+
+  return {
+    ...image,
+    kind: "image" as const
+  };
+}
+
+function validateImageUpload(file: Pick<File, "name" | "type">, buffer: Buffer, label: string) {
   const extension = fileExtension(file.name);
   const contentType = canonicalImageContentType(file.type);
   const sniffedContentType = sniffImageContentType(buffer);
@@ -210,6 +292,59 @@ function validateMp3Upload(file: File, label: string) {
   if (!mp3UploadTypes.includes(contentType)) {
     throw new Error(`${label} has an unsupported MIME type: ${file.type}.`);
   }
+}
+
+function canonicalThrowSoundExtension(extension: string) {
+  return extension === ".oga" ? ".ogg" : extension;
+}
+
+function sniffThrowSoundContentType(buffer: Buffer, extension: string) {
+  if (extension === ".mp3" && mp3BitrateKbps(buffer)) {
+    return "audio/mpeg";
+  }
+
+  if (buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WAVE") {
+    return "audio/wav";
+  }
+
+  if (buffer.length >= 4 && buffer.toString("ascii", 0, 4) === "OggS") {
+    return "audio/ogg";
+  }
+
+  if (buffer.length >= 4 && buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3) {
+    return "audio/webm";
+  }
+
+  if (buffer.length >= 12 && buffer.toString("ascii", 4, 8) === "ftyp") {
+    return "audio/mp4";
+  }
+
+  if (buffer.length >= 2 && buffer[0] === 0xff && (buffer[1] & 0xf0) === 0xf0) {
+    return "audio/aac";
+  }
+
+  return null;
+}
+
+function validateThrowSoundUpload(file: File, buffer: Buffer) {
+  const extension = fileExtension(file.name);
+  const contentType = normalizedContentType(file.type);
+
+  if (!throwSoundUploadExtensions.includes(extension)) {
+    throw new Error("Throw impact sound must be an MP3, WAV, OGG, WebM, M4A, or AAC audio file.");
+  }
+
+  if (!throwSoundUploadTypes.includes(contentType)) {
+    throw new Error(`Throw impact sound has an unsupported MIME type: ${file.type}.`);
+  }
+
+  if (!sniffThrowSoundContentType(buffer, extension)) {
+    throw new Error("Throw impact sound must contain valid browser-playable audio data.");
+  }
+
+  return {
+    extension: canonicalThrowSoundExtension(extension)
+  };
 }
 
 function validateAndroidApkUpload(file: File) {
@@ -690,6 +825,39 @@ export async function saveOptionalChatAssetUpload(file: File | null | undefined,
   return savePublicUpload(kind, file, maxChatImageBytes, "Chat image upload", image.extension, buffer);
 }
 
+export async function saveTemporaryChatAttachment(file: File | null | undefined) {
+  if (!file || !file.size) {
+    throw new Error("Choose an image or ZIP file to attach.");
+  }
+
+  if (file.size > maxTemporaryChatAttachmentBytes) {
+    throw new Error(`Chat attachment is too large. Maximum ${formatBytes(maxTemporaryChatAttachmentBytes)}.`);
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const attachment = validateTemporaryChatAttachment(file, buffer);
+  const url = await savePublicUpload(
+    "chat-attachments",
+    file,
+    maxTemporaryChatAttachmentBytes,
+    "Chat attachment",
+    attachment.extension,
+    buffer
+  );
+
+  if (!url) {
+    throw new Error("Chat attachment did not produce a file path.");
+  }
+
+  return {
+    contentType: attachment.contentType,
+    filename: safeChatAttachmentName(file.name, attachment.kind === "file" ? "attachment.zip" : `attachment${attachment.extension}`),
+    kind: attachment.kind,
+    size: file.size,
+    url
+  };
+}
+
 export async function saveOptionalThrowSpriteUpload(file: File | null | undefined) {
   if (!file || !file.size) {
     return null;
@@ -703,6 +871,21 @@ export async function saveOptionalThrowSpriteUpload(file: File | null | undefine
   const image = validateImageUpload(file, buffer, "Throw sprite upload");
 
   return savePublicUpload("throw-sprites", file, maxChatImageBytes, "Throw sprite upload", image.extension, buffer);
+}
+
+export async function saveOptionalThrowSoundUpload(file: File | null | undefined) {
+  if (!file || !file.size) {
+    return null;
+  }
+
+  if (file.size > maxThrowSoundBytes) {
+    throw new Error(`Throw impact sound upload is too large. Maximum ${formatBytes(maxThrowSoundBytes)}.`);
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const sound = validateThrowSoundUpload(file, buffer);
+
+  return savePublicUpload("throw-sounds", file, maxThrowSoundBytes, "Throw impact sound upload", sound.extension, buffer);
 }
 
 export async function saveOptionalProfileAvatarUpload(file: File | null | undefined) {

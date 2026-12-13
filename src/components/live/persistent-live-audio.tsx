@@ -4,12 +4,45 @@ import Hls from "hls.js";
 import type { ErrorData } from "hls.js";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  buildLiveHlsConfig,
+  applyLiveQualityCap,
+  installLiveConnectionAdaptation,
+  installLiveStallWatchdog,
+  keepNormalPlaybackSpeed,
+  recoverBufferedLivePlayback,
+  startBufferedLivePlayback
+} from "@/components/live/live-playback-buffer";
+import {
+  emptyLivePlayerQualityState,
+  livePlayerQualityRequestEvent,
+  livePlayerQualityStateRequestEvent,
+  publishLivePlayerQualityState,
+  type LivePlayerQualityOption,
+  type LivePlayerQualityState
+} from "@/components/live/live-player-events";
+import {
+  liveAudioFocusChangeEvent,
+  shouldMuteLiveAudio,
+  type LiveAudioFocusChangeDetail
+} from "@/components/live/live-audio-focus";
+import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
 import { subscribeToLiveStatus, type LiveStatusPayload } from "@/components/live/live-status-client";
+import { shouldParkLiveVideoForNavigation } from "@/components/live/live-video-navigation";
+import { reconnectDelayMs } from "@/lib/realtime/reconnect";
 import { isBouncecoreAndroidRuntime } from "@/lib/runtime/mobile-app-runtime";
+import { defaultStreamPlaybackSettings } from "@/lib/stream/stream-playback-settings";
 
 const liveAudioEnabledStorageKey = "bouncecore.liveAudio.enabled";
 const liveAudioEnableEvent = "bouncecore:live-audio-enable";
-const liveVideoSlotSelector = "[data-live-primary-video-slot]";
+const liveAudioDisableEvent = "bouncecore:live-audio-disable";
+const liveVideoSlotSelector = '[data-live-primary-video-slot="true"]';
+
+type AndroidAudioBridgeWindow = Window & {
+  BouncecoreAndroid?: {
+    setPersistentAudioActive?: (active: boolean) => void;
+  };
+};
 
 function isLikelyHls(playbackUrl: string | null) {
   if (!playbackUrl) {
@@ -20,29 +53,6 @@ function isLikelyHls(playbackUrl: string | null) {
     return new URL(playbackUrl, window.location.href).pathname.toLowerCase().endsWith(".m3u8");
   } catch {
     return playbackUrl.toLowerCase().includes(".m3u8");
-  }
-}
-
-function seekToLiveEdge(video: HTMLVideoElement) {
-  const seekable = video.seekable;
-
-  if (!seekable.length) {
-    return;
-  }
-
-  const end = seekable.end(seekable.length - 1);
-  const start = seekable.start(seekable.length - 1);
-
-  if (Number.isFinite(end)) {
-    video.currentTime = Math.max(start, end - 0.35);
-  }
-}
-
-function keepNormalPlaybackSpeed(video: HTMLVideoElement) {
-  video.defaultPlaybackRate = 1;
-
-  if (video.playbackRate !== 1) {
-    video.playbackRate = 1;
   }
 }
 
@@ -62,9 +72,9 @@ function storeAudioEnabled(enabled: boolean) {
   }
 }
 
-function setAudiblePreference(enabled: boolean, video?: HTMLVideoElement | null) {
+function setAudiblePreference(enabled: boolean, video?: HTMLVideoElement | null, temporaryAudioFocus = false) {
   if (video) {
-    video.muted = !enabled;
+    video.muted = shouldMuteLiveAudio(enabled, temporaryAudioFocus);
   }
 
   storeAudioEnabled(enabled);
@@ -74,12 +84,29 @@ function isLivePath(pathname: string | null) {
   return pathname === "/live" || Boolean(pathname?.startsWith("/live/"));
 }
 
-function shouldSuspendPersistentPlayback(pathname: string | null) {
-  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-    return true;
+export function shouldSuspendPersistentPlayback(
+  pathname: string | null,
+  userEnabled: boolean,
+  backgroundPlaybackEnabled = true,
+  pageHidden = typeof document !== "undefined" && document.visibilityState === "hidden"
+) {
+  if (backgroundPlaybackEnabled && userEnabled) {
+    return false;
   }
 
-  return isBouncecoreAndroidRuntime() && !isLivePath(pathname);
+  return pageHidden || !isLivePath(pathname);
+}
+
+function setAndroidPersistentAudioActive(active: boolean) {
+  if (typeof window === "undefined" || !isBouncecoreAndroidRuntime()) {
+    return;
+  }
+
+  try {
+    (window as AndroidAudioBridgeWindow).BouncecoreAndroid?.setPersistentAudioActive?.(active);
+  } catch {
+    // Older app shells do not expose this bridge method; web playback still works in foreground.
+  }
 }
 
 export function requestPersistentLiveAudio() {
@@ -88,6 +115,41 @@ export function requestPersistentLiveAudio() {
   }
 
   window.dispatchEvent(new Event(liveAudioEnableEvent));
+}
+
+export function mutePersistentLiveAudio() {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.dispatchEvent(new Event(liveAudioDisableEvent));
+}
+
+function qualityOptions(hls: Hls, maxLiveHeight: number | null): LivePlayerQualityOption[] {
+  const byHeight = new Map<string, LivePlayerQualityOption>();
+
+  hls.levels.forEach((level, index) => {
+    const height = level.height || null;
+
+    if (maxLiveHeight && height && height > maxLiveHeight) {
+      return;
+    }
+
+    const key = height ? String(height) : `level-${index}`;
+    const option = {
+      bitrate: level.bitrate || null,
+      height,
+      index,
+      label: height ? `${height}p` : `Quality ${index + 1}`
+    };
+    const existing = byHeight.get(key);
+
+    if (!existing || (option.bitrate ?? 0) > (existing.bitrate ?? 0)) {
+      byHeight.set(key, option);
+    }
+  });
+
+  return Array.from(byHeight.values()).sort((left, right) => (right.height ?? 0) - (left.height ?? 0));
 }
 
 const initialLiveStatus: LiveStatusPayload = {
@@ -99,6 +161,7 @@ const initialLiveStatus: LiveStatusPayload = {
     status: "unknown"
   },
   offlineImageUrl: null,
+  playbackSettings: defaultStreamPlaybackSettings,
   playbackUrl: null,
   status: "checking",
   viewerCount: 0
@@ -114,21 +177,36 @@ function getPrimaryPlaybackUrl(liveState: LiveStatusPayload) {
 
 export function PersistentLiveAudio() {
   const pathname = usePathname();
+  const { effective: performancePreferences } = usePerformancePreferences();
   const parkingRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const audioFocusHoldersRef = useRef(new Set<string>());
+  const audioFocusSuppressedRef = useRef(false);
   const canPlayRef = useRef(false);
+  const playbackBufferSecondsRef = useRef(defaultStreamPlaybackSettings.playbackBufferSeconds);
+  const qualityStateRef = useRef<LivePlayerQualityState>(emptyLivePlayerQualityState);
   const suspendPlaybackRef = useRef(false);
   const userEnabledRef = useRef(false);
   const [liveState, setLiveState] = useState<LiveStatusPayload>(initialLiveStatus);
-  const [suspendPlayback, setSuspendPlayback] = useState(() => shouldSuspendPersistentPlayback(pathname));
+  const [playbackReconnectGeneration, setPlaybackReconnectGeneration] = useState(0);
+  const [suspendPlayback, setSuspendPlayback] = useState(() =>
+    shouldSuspendPersistentPlayback(pathname, false, performancePreferences.backgroundPlaybackEnabled)
+  );
   const [userEnabled, setUserEnabled] = useState(false);
   const primaryPlaybackUrl = getPrimaryPlaybackUrl(liveState);
+  const playbackBufferSeconds = liveState.playbackSettings.playbackBufferSeconds;
   const canPlay = Boolean(primaryPlaybackUrl) && liveState.status !== "offline" && !suspendPlayback;
+  const persistentAudioActive = userEnabled && canPlay && performancePreferences.backgroundPlaybackEnabled;
 
   useEffect(() => {
     canPlayRef.current = canPlay;
   }, [canPlay]);
+
+  useEffect(() => {
+    playbackBufferSecondsRef.current = playbackBufferSeconds;
+  }, [playbackBufferSeconds]);
 
   useEffect(() => {
     suspendPlaybackRef.current = suspendPlayback;
@@ -139,12 +217,48 @@ export function PersistentLiveAudio() {
   }, [userEnabled]);
 
   useEffect(() => {
+    const audioFocusHolders = audioFocusHoldersRef.current;
+
+    function handleAudioFocusChange(event: Event) {
+      const detail = (event as CustomEvent<LiveAudioFocusChangeDetail>).detail;
+
+      if (!detail || typeof detail.sourceId !== "string" || typeof detail.active !== "boolean") {
+        return;
+      }
+
+      if (detail.active) {
+        audioFocusHolders.add(detail.sourceId);
+      } else {
+        audioFocusHolders.delete(detail.sourceId);
+      }
+
+      audioFocusSuppressedRef.current = audioFocusHolders.size > 0;
+
+      if (videoRef.current) {
+        videoRef.current.muted = shouldMuteLiveAudio(userEnabledRef.current, audioFocusSuppressedRef.current);
+      }
+    }
+
+    window.addEventListener(liveAudioFocusChangeEvent, handleAudioFocusChange);
+
+    return () => {
+      window.removeEventListener(liveAudioFocusChangeEvent, handleAudioFocusChange);
+      audioFocusHolders.clear();
+      audioFocusSuppressedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     function updateSuspendState() {
-      setSuspendPlayback(shouldSuspendPersistentPlayback(pathname));
+      setSuspendPlayback(
+        shouldSuspendPersistentPlayback(pathname, userEnabled, performancePreferences.backgroundPlaybackEnabled)
+      );
     }
 
     function suspendForPageHide() {
-      setSuspendPlayback(true);
+      setSuspendPlayback(
+        shouldSuspendPersistentPlayback(pathname, userEnabled, performancePreferences.backgroundPlaybackEnabled)
+      );
     }
 
     updateSuspendState();
@@ -157,7 +271,29 @@ export function PersistentLiveAudio() {
       window.removeEventListener("pagehide", suspendForPageHide);
       window.removeEventListener("pageshow", updateSuspendState);
     };
-  }, [pathname]);
+  }, [pathname, performancePreferences.backgroundPlaybackEnabled, userEnabled]);
+
+  useEffect(() => {
+    setAndroidPersistentAudioActive(persistentAudioActive);
+  }, [persistentAudioActive]);
+
+  useEffect(() => {
+    return () => {
+      setAndroidPersistentAudioActive(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    function publishCurrentQualityState() {
+      publishLivePlayerQualityState(qualityStateRef.current);
+    }
+
+    window.addEventListener(livePlayerQualityStateRequestEvent, publishCurrentQualityState);
+
+    return () => {
+      window.removeEventListener(livePlayerQualityStateRequestEvent, publishCurrentQualityState);
+    };
+  }, []);
 
   const placeVideo = useCallback((host: HTMLElement, docked: boolean) => {
     const video = videoRef.current;
@@ -170,7 +306,7 @@ export function PersistentLiveAudio() {
       host.appendChild(video);
     }
 
-    video.controls = docked;
+    video.controls = false;
     video.setAttribute("aria-label", "Primary live stream");
     video.style.backgroundColor = "#000000";
     video.style.objectFit = "contain";
@@ -233,16 +369,16 @@ export function PersistentLiveAudio() {
       }
 
       setUserEnabled(true);
-      setAudiblePreference(true, activeVideo);
+      setAudiblePreference(true, activeVideo, audioFocusSuppressedRef.current);
     }
 
     function enableAudioFromUserGesture() {
       setUserEnabled(true);
-      setAudiblePreference(true, activeVideo);
+      setAudiblePreference(true, activeVideo, audioFocusSuppressedRef.current);
     }
 
     activeVideo.autoplay = true;
-    activeVideo.muted = !userEnabledRef.current;
+    activeVideo.muted = shouldMuteLiveAudio(userEnabledRef.current, audioFocusSuppressedRef.current);
     activeVideo.playsInline = true;
     activeVideo.preload = "metadata";
     keepNormalPlaybackSpeed(activeVideo);
@@ -251,6 +387,13 @@ export function PersistentLiveAudio() {
     activeVideo.addEventListener("ratechange", resetPlaybackSpeed);
     activeVideo.addEventListener("volumechange", rememberAudiblePlayback);
     activeVideo.addEventListener("ended", recoverLivePlayback);
+    window.addEventListener("online", recoverLivePlayback);
+    const stopStallWatchdog = installLiveStallWatchdog({
+      getCanRecover: () => canPlayRef.current && !suspendPlaybackRef.current,
+      getHls: () => hlsRef.current,
+      getPlaybackBufferSeconds: () => playbackBufferSecondsRef.current,
+      video: activeVideo
+    });
 
     function resetPlaybackSpeed() {
       keepNormalPlaybackSpeed(activeVideo);
@@ -261,52 +404,71 @@ export function PersistentLiveAudio() {
         return;
       }
 
-      hlsRef.current?.startLoad(-1);
-      seekToLiveEdge(activeVideo);
-      keepNormalPlaybackSpeed(activeVideo);
-      activeVideo.muted = !userEnabledRef.current;
-      void activeVideo.play().catch(() => undefined);
+      activeVideo.muted = shouldMuteLiveAudio(userEnabledRef.current, audioFocusSuppressedRef.current);
+      void recoverBufferedLivePlayback(
+        activeVideo,
+        playbackBufferSecondsRef.current,
+        hlsRef.current
+      ).catch(() => undefined);
     }
 
     updateVideoPlacement();
 
+    return () => {
+      stopStallWatchdog();
+      activeVideo.removeEventListener("pointerdown", enableAudioFromUserGesture);
+      activeVideo.removeEventListener("keydown", enableAudioFromUserGesture);
+      activeVideo.removeEventListener("ratechange", resetPlaybackSpeed);
+      activeVideo.removeEventListener("volumechange", rememberAudiblePlayback);
+      activeVideo.removeEventListener("ended", recoverLivePlayback);
+      window.removeEventListener("online", recoverLivePlayback);
+    };
+  }, [updateVideoPlacement]);
+
+  useEffect(() => {
+    if (!canPlay || !isLivePath(pathname)) {
+      parkVideo();
+      return;
+    }
+
+    updateVideoPlacement();
+
+    if (document.querySelector(liveVideoSlotSelector)) {
+      return;
+    }
+
     let frame = 0;
-    const schedulePlacementUpdate = () => {
+    const observer = new MutationObserver(() => {
       if (frame) {
         return;
       }
 
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        updateVideoPlacement();
+
+        if (document.querySelector(liveVideoSlotSelector)) {
+          updateVideoPlacement();
+          observer.disconnect();
+        }
       });
-    };
-    const throttledObserver = new MutationObserver(schedulePlacementUpdate);
-    throttledObserver.observe(document.body, {
+    });
+
+    observer.observe(document.body, {
       childList: true,
       subtree: true
     });
 
     return () => {
+      observer.disconnect();
+
       if (frame) {
         window.cancelAnimationFrame(frame);
       }
-
-      throttledObserver.disconnect();
-      activeVideo.removeEventListener("pointerdown", enableAudioFromUserGesture);
-      activeVideo.removeEventListener("keydown", enableAudioFromUserGesture);
-      activeVideo.removeEventListener("ratechange", resetPlaybackSpeed);
-      activeVideo.removeEventListener("volumechange", rememberAudiblePlayback);
-      activeVideo.removeEventListener("ended", recoverLivePlayback);
     };
-  }, [updateVideoPlacement]);
+  }, [canPlay, parkVideo, pathname, updateVideoPlacement]);
 
   useEffect(() => {
-    updateVideoPlacement();
-  }, [pathname, updateVideoPlacement]);
-
-  useEffect(() => {
-    function sameSiteNavigationAwayFromLive(event: Event) {
+    function sameSiteNavigationAwayFromLive(event: MouseEvent) {
       const target = event.target;
 
       if (!(target instanceof Element)) {
@@ -319,25 +481,20 @@ export function PersistentLiveAudio() {
         return false;
       }
 
-      try {
-        const url = new URL(anchor.href);
-
-        return url.origin === window.location.origin && url.pathname !== "/live";
-      } catch {
-        return false;
-      }
+      return shouldParkLiveVideoForNavigation(event, anchor, window.location.href);
     }
 
-    function parkBeforeNavigation(event: Event) {
+    function parkBeforeNavigation(event: MouseEvent) {
       if (sameSiteNavigationAwayFromLive(event)) {
         parkVideo();
       }
     }
 
-    document.addEventListener("pointerdown", parkBeforeNavigation, { capture: true });
+    // Touch scrolling starts with pointerdown on links too; only a click confirms navigation.
+    document.addEventListener("click", parkBeforeNavigation, { capture: true });
 
     return () => {
-      document.removeEventListener("pointerdown", parkBeforeNavigation, { capture: true });
+      document.removeEventListener("click", parkBeforeNavigation, { capture: true });
     };
   }, [parkVideo]);
 
@@ -353,9 +510,37 @@ export function PersistentLiveAudio() {
     const video = videoRef.current;
     const playbackUrl = primaryPlaybackUrl;
     let cancelled = false;
+    let reconnectTimer: number | null = null;
+    let mediaRecoveryAttempts = 0;
+
+    function requestFullReconnect(immediate = false) {
+      if (cancelled || suspendPlaybackRef.current) {
+        return;
+      }
+
+      if (immediate && reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      } else if (reconnectTimer !== null) {
+        return;
+      }
+
+      const delay = immediate ? 0 : reconnectDelayMs(reconnectAttemptRef.current);
+      reconnectAttemptRef.current += 1;
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        setPlaybackReconnectGeneration((current) => current + 1);
+      }, delay);
+    }
+
+    function handleOnline() {
+      requestFullReconnect(true);
+    }
 
     hlsRef.current?.destroy();
     hlsRef.current = null;
+    qualityStateRef.current = emptyLivePlayerQualityState;
+    publishLivePlayerQualityState(qualityStateRef.current);
 
     if (!video) {
       return () => {
@@ -374,40 +559,70 @@ export function PersistentLiveAudio() {
       };
     }
 
+    window.addEventListener("online", handleOnline);
+
     if (isLikelyHls(playbackUrl) && Hls.isSupported()) {
-      const hls = new Hls({
-        backBufferLength: 30,
-        enableWorker: true,
-        fragLoadingMaxRetry: 8,
-        levelLoadingMaxRetry: 8,
-        liveDurationInfinity: true,
-        liveMaxLatencyDurationCount: 10,
-        liveSyncDurationCount: 3,
-        lowLatencyMode: true,
-        manifestLoadingMaxRetry: 8,
-        maxBufferLength: 30,
-        maxLiveSyncPlaybackRate: 1,
-        startLevel: -1
-      });
+      const hls = new Hls(buildLiveHlsConfig(playbackBufferSeconds));
+      let selectedQualityLevel = -1;
       hlsRef.current = hls;
+      const stopConnectionAdaptation = installLiveConnectionAdaptation((profile) => {
+        if (cancelled || selectedQualityLevel !== -1 || !hls.levels.length) {
+          return;
+        }
+
+        applyLiveQualityCap(hls, performancePreferences.maxLiveHeight, profile);
+        updateQualityState();
+      });
+
+      function updateQualityState(activeLevel = hls.currentLevel) {
+        qualityStateRef.current = {
+          activeLevel,
+          options: qualityOptions(hls, performancePreferences.maxLiveHeight),
+          selectedLevel: selectedQualityLevel
+        };
+        publishLivePlayerQualityState(qualityStateRef.current);
+      }
+
+      function handleQualityRequest(event: Event) {
+        const requestedLevel = (event as CustomEvent<{ level?: unknown }>).detail?.level;
+
+        if (typeof requestedLevel !== "number" || !Number.isInteger(requestedLevel)) {
+          return;
+        }
+
+        if (requestedLevel === -1) {
+          selectedQualityLevel = -1;
+          applyLiveQualityCap(hls, performancePreferences.maxLiveHeight);
+          hls.currentLevel = -1;
+          updateQualityState();
+          return;
+        }
+
+        if (!qualityOptions(hls, performancePreferences.maxLiveHeight).some((option) => option.index === requestedLevel)) {
+          return;
+        }
+
+        selectedQualityLevel = requestedLevel;
+        hls.currentLevel = requestedLevel;
+        updateQualityState(requestedLevel);
+      }
+
+      window.addEventListener(livePlayerQualityRequestEvent, handleQualityRequest);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (cancelled) {
           return;
         }
 
-        video.muted = !userEnabledRef.current;
+        applyLiveQualityCap(hls, performancePreferences.maxLiveHeight);
+        updateQualityState();
+        reconnectAttemptRef.current = 0;
+        mediaRecoveryAttempts = 0;
+        video.muted = shouldMuteLiveAudio(userEnabledRef.current, audioFocusSuppressedRef.current);
         keepNormalPlaybackSpeed(video);
-        void video.play().catch(() => undefined);
+        void startBufferedLivePlayback(video, playbackBufferSeconds).catch(() => undefined);
       });
-      hls.on(Hls.Events.LEVEL_LOADED, (_event, data) => {
-        if (!data.details.live || cancelled || !video.paused) {
-          return;
-        }
-
-        seekToLiveEdge(video);
-        video.muted = !userEnabledRef.current;
-        keepNormalPlaybackSpeed(video);
-        void video.play().catch(() => undefined);
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
+        updateQualityState(data.level);
       });
       hls.on(Hls.Events.ERROR, (_event, data: ErrorData) => {
         if (!data.fatal || cancelled) {
@@ -415,33 +630,55 @@ export function PersistentLiveAudio() {
         }
 
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          hls.startLoad();
+          hls.stopLoad();
+          requestFullReconnect();
           return;
         }
 
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryAttempts < 2) {
+          mediaRecoveryAttempts += 1;
           hls.recoverMediaError();
           return;
         }
 
-        hls.destroy();
+        requestFullReconnect();
       });
       hls.attachMedia(video);
       hls.loadSource(playbackUrl);
 
       return () => {
         cancelled = true;
+        window.removeEventListener("online", handleOnline);
+        if (reconnectTimer !== null) {
+          window.clearTimeout(reconnectTimer);
+        }
+        window.removeEventListener(livePlayerQualityRequestEvent, handleQualityRequest);
+        stopConnectionAdaptation();
+        qualityStateRef.current = emptyLivePlayerQualityState;
+        publishLivePlayerQualityState(qualityStateRef.current);
         hls.destroy();
       };
     }
 
     video.src = playbackUrl;
     keepNormalPlaybackSpeed(video);
+    void startBufferedLivePlayback(video, playbackBufferSeconds).catch(() => undefined);
 
     return () => {
       cancelled = true;
+      window.removeEventListener("online", handleOnline);
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+      }
     };
-  }, [canPlay, primaryPlaybackUrl, suspendPlayback]);
+  }, [
+    canPlay,
+    performancePreferences.maxLiveHeight,
+    playbackBufferSeconds,
+    playbackReconnectGeneration,
+    primaryPlaybackUrl,
+    suspendPlayback
+  ]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -455,30 +692,39 @@ export function PersistentLiveAudio() {
       return;
     }
 
-    video.muted = !userEnabled;
+    video.muted = shouldMuteLiveAudio(userEnabled, audioFocusSuppressedRef.current);
     keepNormalPlaybackSpeed(video);
-    void video.play().catch(() => undefined);
-  }, [canPlay, suspendPlayback, userEnabled]);
+    void startBufferedLivePlayback(video, playbackBufferSeconds).catch(() => undefined);
+  }, [canPlay, playbackBufferSeconds, suspendPlayback, userEnabled]);
 
   useEffect(() => {
     function enableAudio() {
       setUserEnabled(true);
-      setAudiblePreference(true, videoRef.current);
+      setAudiblePreference(true, videoRef.current, audioFocusSuppressedRef.current);
 
       if (canPlayRef.current && !suspendPlaybackRef.current) {
         if (videoRef.current) {
           keepNormalPlaybackSpeed(videoRef.current);
         }
 
-        void videoRef.current?.play().catch(() => undefined);
+        if (videoRef.current) {
+          void startBufferedLivePlayback(videoRef.current, playbackBufferSecondsRef.current).catch(() => undefined);
+        }
       }
     }
 
+    function disableAudio() {
+      setUserEnabled(false);
+      setAudiblePreference(false, videoRef.current);
+    }
+
     window.addEventListener(liveAudioEnableEvent, enableAudio);
+    window.addEventListener(liveAudioDisableEvent, disableAudio);
     window.addEventListener("bouncecore:live-video-play", enableAudio);
 
     return () => {
       window.removeEventListener(liveAudioEnableEvent, enableAudio);
+      window.removeEventListener(liveAudioDisableEvent, disableAudio);
       window.removeEventListener("bouncecore:live-video-play", enableAudio);
     };
   }, []);

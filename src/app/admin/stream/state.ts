@@ -1,6 +1,8 @@
 import type { StreamHealth, StreamStatus } from "@/lib/stream/stream-provider";
 import type { StreamProfileSummary } from "@/lib/stream/stream-profile-service";
-import type { AdminRestreamSettings } from "@/lib/stream/restream-settings";
+import type { AdminRestreamSettings, RestreamTargetSlot } from "@/lib/stream/restream-settings";
+import type { StreamPlaybackSettings } from "@/lib/stream/stream-playback-settings";
+import type { AutoDjSettings } from "@/lib/stream/auto-dj";
 
 export type AdminStreamChannelRow = {
   id: string;
@@ -17,7 +19,13 @@ export type AdminStreamChannelRow = {
 
 export type AdminStreamProfileRow = StreamProfileSummary;
 
-export type AdminRestreamSettingsRow = AdminRestreamSettings;
+export type AdminRestreamSettingsRow = AdminRestreamSettings & {
+  slot: RestreamTargetSlot;
+};
+
+export type AdminStreamPlaybackSettingsRow = StreamPlaybackSettings;
+
+export type AdminAutoDjSettingsRow = AutoDjSettings;
 
 export type AdminStreamProviderState = {
   status: StreamStatus;

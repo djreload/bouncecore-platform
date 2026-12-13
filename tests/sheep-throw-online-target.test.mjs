@@ -7,22 +7,22 @@ test("sheep throws require an active online target session on the server", () =>
   const content = readFileSync(join(process.cwd(), "src/lib/chat/sheep-throw-service.ts"), "utf8");
 
   assert.match(content, /chatPresenceOnlineMs/);
-  assert.match(content, /prisma\.authSession\.findFirst/);
+  assert.match(content, /db\.authSession\.findFirst/);
   assert.match(content, /updatedAt:\s*{\s*gte:\s*new Date\(Date\.now\(\) - chatPresenceOnlineMs\)/s);
   assert.match(content, /Sheep can only be thrown at users who are online and active right now\./);
 });
 
 test("sheep throws validate the target before star wallet deduction starts", () => {
   const content = readFileSync(join(process.cwd(), "src/lib/chat/sheep-throw-service.ts"), "utf8");
-  const targetIndex = content.indexOf("const target = await resolveTarget(roomId, throwerId, targetMessageId, targetUserId);");
+  const targetIndex = content.indexOf("const targets = await Promise.all(recipients.map");
   const transactionIndex = content.indexOf("const result = await prisma.$transaction");
   const walletIndex = content.indexOf("tx.starWallet.upsert");
 
   assert.notEqual(targetIndex, -1);
   assert.notEqual(transactionIndex, -1);
   assert.notEqual(walletIndex, -1);
-  assert.ok(targetIndex < transactionIndex);
-  assert.ok(transactionIndex < walletIndex);
+  assert.ok(transactionIndex < targetIndex);
+  assert.ok(targetIndex < walletIndex);
 });
 
 test("chat UI only shows sheep action for online message authors", () => {
@@ -50,7 +50,7 @@ test("direct sheep throws can target a live online user without a message id", (
 
   assert.match(content, /targetUserIdInput/);
   assert.match(content, /normalizedTargetUserId/);
-  assert.match(content, /resolveActiveTargetUser\(throwerId, normalizedTargetUserId, null\)/);
+  assert.match(content, /resolveActiveTargetUser\(throwerId, normalizedTargetUserId, null, db\)/);
 });
 
 test("supporters get one free sheep throw per active livestream before wallet deduction", () => {
@@ -60,7 +60,7 @@ test("supporters get one free sheep throw per active livestream before wallet de
   assert.match(service, /freeThrowAvailable/);
   assert.match(service, /createdAt:\s*{\s*gte: activeStreamSession\.startedAt/s);
   assert.match(service, /const freeThrowApplied = Boolean\(activeStreamSession && priorStreamThrowCount === 0\)/);
-  assert.match(service, /const costStars = freeThrowApplied \? 0 : settings\.costStars/);
+  assert.match(service, /sheepThrowGroupCost\(targets\.length, settings\.costStars, freeThrowApplied\)/);
   assert.match(panel, /Free live throw/);
   assert.match(panel, /setLocalSheepFreeThrowAvailable\(false\)/);
 });

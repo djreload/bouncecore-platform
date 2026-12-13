@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Activity, Plus, Radio, Save, Share2, SlidersHorizontal } from "lucide-react";
+import { Activity, Plus, Radio, Save, SlidersHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { adminStreamAction } from "@/app/admin/stream/actions";
@@ -10,18 +10,21 @@ import {
   type AdminStreamActionState,
   type AdminRestreamSettingsRow,
   type AdminStreamChannelRow,
+  type AdminStreamPlaybackSettingsRow,
   type AdminStreamProfileRow,
   type AdminStreamProviderState
 } from "@/app/admin/stream/state";
 import { uploadAdminMedia } from "@/lib/media/admin-upload-client";
 import { streamStatusOptions } from "@/lib/stream/stream-status";
-import { restreamProviders } from "@/lib/stream/restream-settings";
+import { streamPlaybackBufferLimits } from "@/lib/stream/stream-playback-settings";
+import { ManualRestreamOutputs } from "@/app/admin/stream/manual-restream-outputs";
 
 type AdminStreamControlPanelProps = {
   channels: AdminStreamChannelRow[];
+  playbackSettings: AdminStreamPlaybackSettingsRow;
   provider: AdminStreamProviderState;
   repairFilter?: AdminStreamRepairFilter | null;
-  restreamSettings: AdminRestreamSettingsRow;
+  restreamSettings: AdminRestreamSettingsRow[];
   streamProfiles: AdminStreamProfileRow[];
 };
 
@@ -56,6 +59,7 @@ function matchesRepairFilter(channel: AdminStreamChannelRow, filter: AdminStream
 
 export function AdminStreamControlPanel({
   channels,
+  playbackSettings,
   provider,
   repairFilter = null,
   restreamSettings,
@@ -161,88 +165,60 @@ export function AdminStreamControlPanel({
         ) : null}
       </section>
 
+      <ManualRestreamOutputs formAction={formAction} pending={pending} targets={restreamSettings} />
+
       <section className="rounded-md border border-bc-line bg-bc-panel p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <Badge tone={restreamSettings.enabled ? "acid" : "muted"}>
-              {restreamSettings.enabled ? "Restream on" : "Restream off"}
-            </Badge>
-            <h3 className="mt-4 text-2xl font-black">External restream output</h3>
+            <Badge tone="cyan">Player settings</Badge>
+            <h3 className="mt-4 text-2xl font-black">Live player and page</h3>
             <p className="mt-2 max-w-2xl text-sm text-bc-muted">
-              Push the current primary DJ feed to one external RTMP/RTMPS destination. When DJ 1 disconnects, the outbound
-              feed follows the promoted primary DJ.
+              Set the player startup buffer and choose whether the public live page shows the upcoming schedule.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Badge tone="cyan">{restreamSettings.provider}</Badge>
-            <Badge tone={restreamSettings.streamKeyConfigured ? "acid" : "amber"}>
-              {restreamSettings.streamKeyConfigured ? "Key saved" : "No key"}
-            </Badge>
-            <Badge tone={restreamSettings.targetHost ? "muted" : "amber"}>
-              {restreamSettings.targetHost ?? "No target"}
-            </Badge>
-          </div>
+          <Badge tone="acid">{playbackSettings.playbackBufferSeconds}s behind live</Badge>
         </div>
 
-        <form action={formAction} className="mt-5 grid gap-4 xl:grid-cols-[170px_1fr_1.5fr_1.5fr_auto]">
-          <input name="intent" type="hidden" value="update-restream" />
+        <form action={formAction} className="mt-5 grid gap-4 lg:grid-cols-[minmax(180px,260px)_minmax(260px,1fr)_auto]">
+          <input name="intent" type="hidden" value="update-playback-settings" />
           <label className="text-xs font-semibold uppercase text-bc-muted">
-            Provider
-            <select
-              className="mt-2 min-h-10 w-full rounded-md border border-bc-line bg-bc-ink px-3 py-2 text-sm text-white"
-              defaultValue={restreamSettings.provider}
-              name="provider"
-            >
-              {restreamProviders.map((providerOption) => (
-                <option key={providerOption} value={providerOption}>
-                  {providerOption === "youtube" ? "YouTube Live" : providerOption === "facebook" ? "Facebook Live" : "Custom"}
-                </option>
-              ))}
-            </select>
-            <span className="mt-1 block normal-case text-bc-muted">Destination preset label.</span>
-          </label>
-          <label className="text-xs font-semibold uppercase text-bc-muted">
-            Display label
+            Buffer seconds
             <input
               className="mt-2 min-h-10 w-full rounded-md border border-bc-line bg-bc-ink px-3 py-2 text-sm text-white"
-              defaultValue={restreamSettings.label}
-              name="label"
-              placeholder="Main YouTube feed"
+              defaultValue={playbackSettings.playbackBufferSeconds}
+              max={streamPlaybackBufferLimits.max}
+              min={streamPlaybackBufferLimits.min}
+              name="playbackBufferSeconds"
+              step={1}
+              type="number"
             />
-            <span className="mt-1 block normal-case text-bc-muted">Shown only in admin logs and status.</span>
+            <span className="mt-1 block normal-case text-bc-muted">
+              Allowed range: {streamPlaybackBufferLimits.min}-{streamPlaybackBufferLimits.max} seconds.
+            </span>
           </label>
-          <label className="text-xs font-semibold uppercase text-bc-muted">
-            RTMP server URL
-            <input
-              className="mt-2 min-h-10 w-full rounded-md border border-bc-line bg-bc-ink px-3 py-2 text-sm text-white"
-              defaultValue={restreamSettings.serverUrl}
-              name="serverUrl"
-              placeholder="rtmps://live-api-s.facebook.com:443/rtmp/"
-            />
-            <span className="mt-1 block normal-case text-bc-muted">Use a public RTMP or RTMPS ingest host.</span>
-          </label>
-          <label className="text-xs font-semibold uppercase text-bc-muted">
-            Stream key
-            <input
-              autoComplete="off"
-              className="mt-2 min-h-10 w-full rounded-md border border-bc-line bg-bc-ink px-3 py-2 text-sm text-white"
-              name="streamKey"
-              placeholder={restreamSettings.streamKeyConfigured ? "Saved - leave blank to keep" : "Paste stream key"}
-              type="password"
-            />
-            <span className="mt-1 block normal-case text-bc-muted">Stored as a secret app setting.</span>
-          </label>
-          <div className="flex flex-col justify-end gap-3">
-            <label className="inline-flex items-center gap-2 text-sm text-bc-muted">
-              <input defaultChecked={restreamSettings.enabled} name="enabled" type="checkbox" />
-              Enabled
+          <div className="grid gap-3">
+            <div className="rounded-md border border-bc-line bg-bc-ink p-3 text-sm text-bc-muted">
+              Start around 4 seconds for normal live shows. Use 6-10 seconds if viewers report stalls, or 1-2 seconds when
+              low latency matters more than buffering.
+            </div>
+            <label className="flex items-start gap-3 rounded-md border border-bc-line bg-bc-ink p-3 text-sm text-white">
+              <input
+                className="mt-0.5 h-4 w-4 accent-bc-electric"
+                defaultChecked={playbackSettings.showUpcomingSets}
+                name="showUpcomingSets"
+                type="checkbox"
+              />
+              <span>
+                <span className="block font-semibold">Show Upcoming Sets on the live page</span>
+                <span className="mt-1 block text-xs text-bc-muted">
+                  Disabled by default. Turn this on when you want the schedule card visible below the player.
+                </span>
+              </span>
             </label>
-            <label className="inline-flex items-center gap-2 text-sm text-bc-muted">
-              <input name="clearStreamKey" type="checkbox" />
-              Clear key
-            </label>
+          </div>
+          <div className="flex items-end">
             <Button disabled={pending} type="submit" variant="primary">
-              <Share2 className="h-4 w-4" aria-hidden="true" />
+              <Save className="h-4 w-4" aria-hidden="true" />
               Save
             </Button>
           </div>

@@ -6,9 +6,11 @@ import { splitTextMentions, type ChatMentionSegment } from "@/lib/chat/mentions"
 import { cn } from "@/lib/utils";
 
 type ChatEffectTextProps = {
+  animationsEnabled?: boolean;
   body: string;
   effectId?: string | null;
   className?: string;
+  particlesEnabled?: boolean;
 };
 
 function letterStyle(index: number) {
@@ -100,7 +102,13 @@ function renderMentionSegment(segment: ChatMentionSegment, key: string, renderLe
   );
 }
 
-export function ChatEffectText({ body, className, effectId }: ChatEffectTextProps) {
+export function ChatEffectText({
+  animationsEnabled = true,
+  body,
+  className,
+  effectId,
+  particlesEnabled = true
+}: ChatEffectTextProps) {
   const effect = getChatEffectById(effectId);
   const segments = splitTextMentions(body);
   const letterOffset = { value: 0 };
@@ -113,11 +121,12 @@ export function ChatEffectText({ body, className, effectId }: ChatEffectTextProp
         effect ? ["bc-chat-effect", effect.className] : null,
         className
       )}
+      data-chat-animations={animationsEnabled ? "on" : "reduced"}
       data-chat-effect={effect?.id}
       data-chat-particles={effect?.particlePreset}
     >
       {segments.map((segment, index) => renderMentionSegment(segment, `${index}-${segment.text}`, renderLetters, letterOffset))}
-      {effect?.particlePreset ? <ChatEffectParticles preset={effect.particlePreset} /> : null}
+      {animationsEnabled && particlesEnabled && effect?.particlePreset ? <ChatEffectParticles preset={effect.particlePreset} /> : null}
     </p>
   );
 }

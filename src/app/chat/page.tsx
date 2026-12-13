@@ -23,7 +23,12 @@ function firstParam(value: string | string[] | undefined) {
 export default async function ChatPage({ searchParams }: ChatPageProps) {
   const params = searchParams ? await searchParams : {};
   const currentUser = await getCurrentUser();
-  const [{ rooms, selectedRoom, messages, presenceUsers, assets }, roleDisplayLabels, sheepSettings, raveWarSettings] = await Promise.all([
+  const [
+    { rooms, selectedRoom, messages, presenceUsers, assets },
+    roleDisplayLabels,
+    sheepSettings,
+    raveWarSettings
+  ] = await Promise.all([
     getPublicChatData(firstParam(params.room), currentUser?.id),
     getRoleDisplayNameOverrides(),
     getSheepThrowSettings(),

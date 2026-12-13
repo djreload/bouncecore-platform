@@ -1,7 +1,13 @@
 "use client";
 
 import type { StreamHealth, StreamPlaybackSource } from "@/lib/stream/stream-provider";
+import {
+  defaultStreamPlaybackSettings,
+  normalizeStreamPlaybackSettings,
+  type StreamPlaybackSettings
+} from "@/lib/stream/stream-playback-settings";
 import type { StreamProfileSummary } from "@/lib/stream/stream-profile-service";
+import { currentPerformancePreferences } from "@/lib/performance/performance-preferences-client";
 
 export type LiveStatusChannelPayload = {
   slug: string;
@@ -17,6 +23,7 @@ export type LiveStatusPayload = {
   channel: LiveStatusChannelPayload | null;
   health: StreamHealth;
   offlineImageUrl: string | null;
+  playbackSettings: StreamPlaybackSettings;
   playbackUrl: string | null;
   provider?: unknown;
   status: string;
@@ -66,7 +73,7 @@ function normalizeActiveIngests(value: unknown): StreamPlaybackSource[] {
   }
 
   return value
-    .map((item, index): StreamPlaybackSource | null => {
+    .map((item): StreamPlaybackSource | null => {
       if (!item || typeof item !== "object") {
         return null;
       }
@@ -89,7 +96,7 @@ function normalizeActiveIngests(value: unknown): StreamPlaybackSource[] {
         startedAt: stringOrNull(source.startedAt) ?? new Date().toISOString(),
         status: status === "starting" || status === "degraded" || status === "offline" ? status : "live",
         streamKeyFingerprint: stringOrNull(source.streamKeyFingerprint),
-        title: stringOrNull(source.title) ?? (index === 0 ? "Primary DJ" : "Connecting DJ")
+        title: stringOrNull(source.title)
       };
     })
     .filter((source): source is StreamPlaybackSource => Boolean(source))
@@ -119,6 +126,14 @@ function normalizeChannel(value: unknown): LiveStatusChannelPayload | null {
   };
 }
 
+function normalizePlaybackSettings(value: unknown, current?: StreamPlaybackSettings) {
+  if (!value) {
+    return current ?? defaultStreamPlaybackSettings;
+  }
+
+  return normalizeStreamPlaybackSettings(value);
+}
+
 export function normalizeLiveStatusPayload(value: unknown, current?: LiveStatusPayload | null): LiveStatusPayload | null {
   if (!value || typeof value !== "object") {
     return current ?? null;
@@ -131,6 +146,7 @@ export function normalizeLiveStatusPayload(value: unknown, current?: LiveStatusP
     channel: normalizeChannel(payload.channel),
     health: normalizeHealth(payload.health),
     offlineImageUrl: stringOrNull(payload.offlineImageUrl),
+    playbackSettings: normalizePlaybackSettings(payload.playbackSettings, current?.playbackSettings),
     playbackUrl: stringOrNull(payload.playbackUrl),
     provider: payload.provider,
     status: stringOrNull(payload.status) ?? current?.status ?? "offline",
@@ -185,7 +201,9 @@ function startFallbackPolling() {
   }
 
   void fetchAndPublishStatus();
-  fallbackPollTimer = window.setInterval(fetchAndPublishStatus, fallbackPollMs);
+  const pollMs = currentPerformancePreferences().effective.realtimeUpdatesEnabled ? fallbackPollMs : 5000;
+
+  fallbackPollTimer = window.setInterval(fetchAndPublishStatus, pollMs);
 }
 
 function startStatusStream() {

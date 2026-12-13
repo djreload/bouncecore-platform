@@ -17,6 +17,7 @@ The project is built to run as a normal web app plus optional worker and stream 
 - Merch shop with product images, inventory, PayPal checkout, orders, and fulfilment workflow.
 - Mobile v1 APIs for public feeds, auth, account data, notifications, orders, downloads, rewards, chat, stars, shop checkout, music checkout, and push devices.
 - Background worker for chat pruning, stream-provider sync, mobile push dispatch, push receipt polling, and worker health.
+- Unified games hub for mobile-friendly chat games, Rave Wars, and the Rewards Wheel.
 - Backup and restore scripts for PostgreSQL and Docker volumes.
 
 ## Stack
@@ -172,6 +173,30 @@ Adaptive HLS transcoder:
 
 ```bash
 docker compose -f docker-compose.instance.yml --env-file .env.instance --profile stream-core --profile media-gateway --profile transcoder up -d stream-core media-gateway hls-origin media-transcoder
+```
+
+Admin -> Stream provides two independent manual external outputs: Destination 1 for YouTube and Destination 2 for Facebook. Enter each destination's server URL and stream key. Either output can be disabled without stopping the other. Both relay workers transcode by default so each outgoing feed has a stable 2 second keyframe interval:
+
+```env
+RESTREAM_TRANSCODE=true
+RESTREAM_VIDEO_FPS=30
+RESTREAM_KEYFRAME_SECONDS=2
+RESTREAM_VIDEO_BITRATE=4500k
+RESTREAM_VIDEO_MAXRATE=5000k
+RESTREAM_VIDEO_BUFSIZE=9000k
+RESTREAM_AUDIO_BITRATE=160k
+```
+
+Copy the URL and key from YouTube Studio or Facebook Live Producer into Admin -> Stream. Saved keys remain hidden; leaving a saved key field blank preserves it. Both relays automatically follow the primary DJ, including handovers and destinations enabled during an existing stream. No Google or Meta OAuth credentials are needed.
+
+Set the broadcast title, description, visibility, and automatic-start options on YouTube or Facebook. If automatic start is unavailable, press Go live there once its preview appears. See [manual restream setup](docs/RESTREAMING.md) for the complete steps.
+
+Set `RESTREAM_TRANSCODE=false` only if you intentionally want to packet-copy the incoming OBS encoder settings to the external platform.
+
+Start both independent outputs with the `restream` profile:
+
+```bash
+docker compose -f docker-compose.instance.yml --env-file .env.instance --profile restream up -d media-restreamer media-restreamer-secondary
 ```
 
 For OBS, use a separate server URL and stream key:

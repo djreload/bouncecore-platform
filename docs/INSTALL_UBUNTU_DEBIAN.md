@@ -200,6 +200,16 @@ server {
 
     client_max_body_size 512m;
 
+    location /hls-secondary/ {
+        proxy_pass http://127.0.0.1:18088/api/playback/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+        add_header Access-Control-Allow-Origin "*" always;
+    }
+
     location /hls/ {
         proxy_pass http://127.0.0.1:18889/;
         proxy_http_version 1.1;
@@ -248,6 +258,12 @@ bouncecore.example.com {
         max_size 512MB
     }
 
+    handle /hls-secondary/* {
+        uri replace /hls-secondary/ /api/playback/
+        reverse_proxy 127.0.0.1:18088
+        header Access-Control-Allow-Origin "*"
+    }
+
     handle_path /hls/* {
         reverse_proxy 127.0.0.1:18889
         header Access-Control-Allow-Origin "*"
@@ -262,6 +278,15 @@ Reload:
 ```bash
 sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
+```
+
+Plesk/Apache installations need equivalent rules before the catch-all application proxy:
+
+```apache
+ProxyPass /hls-secondary/ http://127.0.0.1:18088/api/playback/ retry=0 timeout=60
+ProxyPassReverse /hls-secondary/ http://127.0.0.1:18088/api/playback/
+ProxyPass /hls/ http://127.0.0.1:18889/ retry=0 timeout=60
+ProxyPassReverse /hls/ http://127.0.0.1:18889/
 ```
 
 ## 8. RTMPS Certificate
@@ -336,6 +361,31 @@ Keyframe interval: 2 seconds
 Encoder: x264 or hardware H.264
 Output: RTMPS
 ```
+
+External restreaming uses two isolated FFmpeg workers: `media-restreamer` for Destination 1 (YouTube) and `media-restreamer-secondary` for Destination 2 (Facebook). Configure their manual server URLs and stream keys under Admin -> Stream. A target failure or configuration change restarts only its own relay process. By default both workers transcode the outgoing feed and force a 2 second keyframe interval so external platforms do not warn about low keyframe rates:
+
+```env
+RESTREAM_TRANSCODE=true
+RESTREAM_VIDEO_FPS=30
+RESTREAM_KEYFRAME_SECONDS=2
+RESTREAM_VIDEO_BITRATE=4500k
+RESTREAM_VIDEO_MAXRATE=5000k
+RESTREAM_VIDEO_BUFSIZE=9000k
+RESTREAM_AUDIO_BITRATE=160k
+```
+
+Only set `RESTREAM_TRANSCODE=false` if you want the external restream to copy the incoming OBS encoder exactly. Packet-copy mode can reintroduce Facebook keyframe warnings when the streamer has not set a 2 second keyframe interval.
+
+### Manual YouTube and Facebook destinations
+
+1. Open YouTube Studio -> Create -> Go live -> Stream for YouTube, or Facebook Live Producer -> streaming software for Facebook.
+2. Set the title, description, audience, and public visibility on that platform.
+3. Copy its server URL and stream key into the corresponding destination in Admin -> Stream. Prefer RTMPS for encryption.
+4. Enable and save the destination. A saved key stays hidden, and a blank key field keeps it unchanged. Disable the destination before clearing a saved key.
+5. The relay starts automatically whenever the primary DJ is live, including if you save during an existing show. Both outputs follow DJ handovers.
+6. Enable automatic start on the destination platform if available. Otherwise press Go live there after its preview appears.
+
+No Google/Meta app credentials, OAuth callback configuration, or Live Video API approval is required. Bouncecore does not create or publish broadcasts through platform APIs. See [manual restream setup](RESTREAMING.md) for more detail.
 
 The public player should read:
 

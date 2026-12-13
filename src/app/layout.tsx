@@ -4,6 +4,14 @@ import { MobileApkInstallPrompt } from "@/components/mobile/mobile-apk-install-p
 import { BrowserResourceSaver } from "@/components/performance/browser-resource-saver";
 import { SitePresenceHeartbeat } from "@/components/presence/site-presence-heartbeat";
 import { CookieConsentManager } from "@/components/privacy/cookie-consent-manager";
+import {
+  RaveWarChallengeOverlay,
+  RaveWarChallengeProvider
+} from "@/components/rave-wars/rave-war-challenge-overlay";
+import { SiteConnectionRecovery } from "@/components/runtime/site-connection-recovery";
+import { SeasonalSiteProvider } from "@/components/seasonal/seasonal-site-effects";
+import { defaultSeasonalSettings } from "@/lib/admin/seasonal-effects-core";
+import { getSeasonalSettings } from "@/lib/admin/seasonal-effects-service";
 import { defaultSiteFaviconUrl, getPublicSiteSettings } from "@/lib/admin/site-settings-service";
 import { configuredAppOrigin } from "@/lib/http/app-url";
 import "./globals.css";
@@ -92,16 +100,23 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 }
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const seasonalSettings = await getSeasonalSettings().catch(() => defaultSeasonalSettings());
   return (
     <html lang="en">
       <body>
-        {children}
-        <BrowserResourceSaver />
-        <PersistentLiveAudio />
-        <SitePresenceHeartbeat />
-        <CookieConsentManager />
-        <MobileApkInstallPrompt />
+        <SeasonalSiteProvider initialSettings={seasonalSettings}>
+          <RaveWarChallengeProvider>
+            {children}
+            <RaveWarChallengeOverlay />
+          </RaveWarChallengeProvider>
+          <BrowserResourceSaver />
+          <PersistentLiveAudio />
+          <SiteConnectionRecovery />
+          <SitePresenceHeartbeat />
+          <CookieConsentManager />
+          <MobileApkInstallPrompt />
+        </SeasonalSiteProvider>
       </body>
     </html>
   );

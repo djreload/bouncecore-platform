@@ -1,4 +1,4 @@
-import { Bell, Download, MessageSquare, Music, Package, Radio, ShieldCheck, Sparkles, Star, UserRound } from "lucide-react";
+import { Bell, Download, Gauge, MessageSquare, Music, Package, Radio, ShieldCheck, Sparkles, Star, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +33,12 @@ const overviewLinks = [
     href: "/account/security",
     icon: ShieldCheck,
     label: "Security"
+  },
+  {
+    body: "See live browser resource use and reduce battery drain or heat.",
+    href: "/account/performance",
+    icon: Gauge,
+    label: "Resource monitor"
   }
 ];
 
@@ -91,7 +97,7 @@ export default async function AccountPage() {
 
   return (
     <DashboardShell title="Overview" description="Account summary across profile, purchases, stars, notifications, and security.">
-      <div className="grid gap-4 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
         <article className="rounded-md border border-bc-line bg-bc-panel p-5">
           <Badge tone="cyan">Orders</Badge>
           <p className="mt-4 text-3xl font-black">{data.stats.orders}</p>

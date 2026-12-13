@@ -10,6 +10,13 @@ import {
   updateStreamChannel
 } from "@/lib/stream/stream-channel-service";
 import { updateRestreamSettings } from "@/lib/stream/restream-settings-service";
+import {
+  restreamProviderForSlot,
+  restreamTargetSlotValue,
+  type RestreamTargetSlot
+} from "@/lib/stream/restream-settings";
+import { updateStreamPlaybackSettings } from "@/lib/stream/stream-playback-settings-service";
+import { addAutoDjUpload, updateAutoDjItem, updateAutoDjOptions } from "@/lib/stream/auto-dj-service";
 import { ensureDefaultStreamProfiles, updateStreamProfile } from "@/lib/stream/stream-profile-service";
 import { streamStatusOptions, type ChannelStatus } from "@/lib/stream/stream-status";
 import type { AdminStreamActionState } from "@/app/admin/stream/state";
@@ -74,18 +81,26 @@ function streamProfileInput(formData: FormData) {
   };
 }
 
-function restreamSettingsInput(formData: FormData) {
+function restreamSettingsInput(formData: FormData, slot: RestreamTargetSlot) {
   return {
     clearStreamKey: formBoolean(formData, "clearStreamKey"),
     enabled: formBoolean(formData, "enabled"),
     label: formString(formData, "label"),
-    provider: formString(formData, "provider"),
+    provider: restreamProviderForSlot(slot),
     serverUrl: formString(formData, "serverUrl"),
     streamKey: formString(formData, "streamKey")
   };
 }
 
+function playbackSettingsInput(formData: FormData) {
+  return {
+    playbackBufferSeconds: formNumber(formData, "playbackBufferSeconds"),
+    showUpcomingSets: formBoolean(formData, "showUpcomingSets")
+  };
+}
+
 function revalidateStreamViews() {
+  revalidatePath("/admin/auto-dj");
   revalidatePath("/admin/stream");
   revalidatePath("/admin/stream-sessions");
   revalidatePath("/live");
@@ -163,12 +178,75 @@ export async function adminStreamAction(
     }
 
     if (intent === "update-restream") {
-      await updateRestreamSettings(restreamSettingsInput(formData), actor.id);
+      const slot = restreamTargetSlotValue(formString(formData, "targetSlot"));
+      await updateRestreamSettings(restreamSettingsInput(formData, slot), actor.id, slot);
       revalidateStreamViews();
 
       return {
         status: "success",
-        message: "Restream output settings updated."
+        message: `Restream destination ${slot === "primary" ? "1" : "2"} updated.`
+      };
+    }
+
+    if (intent === "update-playback-settings") {
+      await updateStreamPlaybackSettings(playbackSettingsInput(formData), actor.id);
+      revalidateStreamViews();
+
+      return {
+        status: "success",
+        message: "Live player settings updated."
+      };
+    }
+
+    if (intent === "update-auto-dj") {
+      await updateAutoDjOptions(
+        {
+          enabled: formBoolean(formData, "enabled"),
+          recordLiveSets: formBoolean(formData, "recordLiveSets")
+        },
+        actor.id
+      );
+      revalidateStreamViews();
+
+      return {
+        status: "success",
+        message: "Auto DJ settings updated."
+      };
+    }
+
+    if (intent === "add-auto-dj-upload") {
+      await addAutoDjUpload(
+        {
+          fileUrl: formString(formData, "fileUrl"),
+          title: formString(formData, "title")
+        },
+        actor.id
+      );
+      revalidateStreamViews();
+
+      return {
+        status: "success",
+        message: "Video added to the Auto DJ playlist."
+      };
+    }
+
+    if (intent === "update-auto-dj-item") {
+      const itemAction = formString(formData, "itemAction");
+
+      if (!["delete", "disable", "enable", "move-down", "move-up"].includes(itemAction)) {
+        throw new Error("Invalid Auto DJ playlist action.");
+      }
+
+      await updateAutoDjItem(
+        formString(formData, "itemId"),
+        itemAction as "delete" | "disable" | "enable" | "move-down" | "move-up",
+        actor.id
+      );
+      revalidateStreamViews();
+
+      return {
+        status: "success",
+        message: itemAction === "delete" ? "Auto DJ video deleted." : "Auto DJ playlist updated."
       };
     }
 

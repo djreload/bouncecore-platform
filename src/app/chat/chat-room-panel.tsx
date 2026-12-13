@@ -1,16 +1,15 @@
 "use client";
+import { sheepThrowSentEvent, type SheepThrowGroupReceipt } from "@/lib/chat/sheep-throw-compose";
 
 import Image from "next/image";
 import Link from "next/link";
 import {
-  useActionState,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type ChangeEvent,
-  type ComponentProps,
   type FormEvent,
   type KeyboardEvent,
   type UIEvent
@@ -18,18 +17,25 @@ import {
 import {
   AtSign,
   Ban,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
+  FileArchive,
   Flag,
+  Gamepad2,
   ImageIcon,
+  LoaderCircle,
   Lock,
   LogIn,
   MessageSquare,
+  Paperclip,
   Pencil,
   Plus,
   Reply,
   Search,
   Send,
+  ShieldAlert,
   Smile,
   Sparkles,
   Star,
@@ -42,12 +48,16 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { publicChatAction } from "@/app/chat/actions";
+import { MobileThrowPicker } from "@/components/chat/mobile-throw-picker";
+import { usePerformancePreferences } from "@/components/performance/use-performance-preferences";
+import { SeasonalChatBackground } from "@/components/seasonal/seasonal-site-effects";
+import { ChallengePlayerButton } from "@/components/games/challenge-player-button";
 import { ChatEffectSelector } from "@/app/chat/chat-effect-selector";
 import { ChatEffectText } from "@/app/chat/chat-effect-text";
 import { roleBadgeTone, roleDisplayName, visibleRoleBadges, type RoleDisplayNameMap } from "@/lib/auth/role-display";
 import { hasPermission, hasRole } from "@/lib/auth/rbac";
 import { chatReactionOptions } from "@/lib/chat/reactions";
+import { countNewChatMessageIds, shouldFollowLatestChatMessage } from "@/lib/chat/chat-scroll-core";
 import { canEditChatMessage } from "@/lib/chat/chat-message-edit-core";
 import { getActiveMentionQuery, mentionTokenFromDisplayName, replaceActiveMention } from "@/lib/chat/mentions";
 import {
@@ -58,11 +68,7 @@ import {
   type SheepThrowSettings
 } from "@/lib/chat/sheep-throw-settings";
 import { cn } from "@/lib/utils";
-import {
-  defaultRaveWarSettings,
-  formatRaveWarCooldownLabel,
-  type RaveWarSettings
-} from "@/lib/rave-wars/rave-war-settings";
+import type { RaveWarSettings } from "@/lib/rave-wars/rave-war-settings";
 import {
   initialPublicChatActionState,
   type PublicChatActionState,
@@ -72,6 +78,8 @@ import {
   type PublicChatRoomRow,
   type PublicChatUser
 } from "@/app/chat/state";
+import { reconnectDelayMs } from "@/lib/realtime/reconnect";
+import { liveStarSendAmounts } from "@/lib/stars/star-send-core";
 
 type ChatRoomPanelProps = {
   assets: PublicChatAssetRow[];
@@ -148,7 +156,7 @@ type SyncedPresence = {
   users: PublicChatPresenceUserRow[];
 };
 
-type ChatFormAction = NonNullable<ComponentProps<"form">["action"]>;
+type ChatFormAction = (formData: FormData) => void | Promise<void>;
 
 const reportReasonOptions = ["spam", "harassment", "hate", "explicit", "copyright", "other"] as const;
 const inlineBanDurationOptions = [
@@ -157,7 +165,6 @@ const inlineBanDurationOptions = [
   { label: "7 days", value: "7d" },
   { label: "Permanent", value: "permanent" }
 ] as const;
-const liveStarSendAmounts = [10, 25, 50, 100, 250] as const;
 const messageActionButtonClass =
   "bc-focus-ring inline-flex min-h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-bc-line bg-bc-ink px-2 text-xs font-black text-white transition hover:border-bc-electric/60 disabled:pointer-events-none disabled:opacity-50";
 
@@ -241,8 +248,6 @@ function ChatPresenceRail({
   formAction,
   open,
   pending,
-  raveWarDisabledReason,
-  raveWarStatusLabel,
   roleDisplayLabels,
   roomId,
   roomLockedForUser,
@@ -259,8 +264,6 @@ function ChatPresenceRail({
   formAction: ChatFormAction;
   open: boolean;
   pending: boolean;
-  raveWarDisabledReason: string | null;
-  raveWarStatusLabel: string;
   roleDisplayLabels: RoleDisplayNameMap;
   roomId: string | null;
   roomLockedForUser: boolean;
@@ -303,6 +306,7 @@ function ChatPresenceRail({
           {users.length ? (
             <div className="grid gap-2">
               {users.map((user) => {
+                const canShowMessageAction = Boolean(currentUserId && user.id !== currentUserId);
                 const canShowThrowAction = Boolean(currentUserCanThrowSheep && currentUserId && roomId && user.id !== currentUserId);
                 const canShowRaveWarAction = Boolean(currentUserCanStartRaveWars && currentUserId && roomId && user.id !== currentUserId);
                 const throwDisabled =
@@ -310,7 +314,7 @@ function ChatPresenceRail({
                   roomLockedForUser ||
                   user.status !== "online" ||
                   Boolean(sheepThrowDisabledReason);
-                const raveWarDisabled = pending || roomLockedForUser || user.status !== "online" || Boolean(raveWarDisabledReason);
+                const raveWarDisabled = pending || roomLockedForUser || user.status !== "online";
 
                 return (
                   <article className="rounded-md border border-bc-line bg-bc-ink p-2" key={user.id}>
@@ -349,27 +353,19 @@ function ChatPresenceRail({
                         ))}
                       </div>
                     ) : null}
+                    {canShowMessageAction ? (
+                      <ButtonLink
+                        className="mt-2 w-full min-h-7 px-2 text-[11px]"
+                        href={`/account/messages?user=${encodeURIComponent(user.id)}`}
+                        size="sm"
+                        variant="ghost"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 text-bc-electric" aria-hidden="true" />
+                        Message
+                      </ButtonLink>
+                    ) : null}
                     {canShowRaveWarAction ? (
-                      <form action={formAction} className="mt-2">
-                        <input name="intent" type="hidden" value="rave-war" />
-                        <input name="roomId" type="hidden" value={roomId ?? ""} />
-                        <input name="targetUserId" type="hidden" value={user.id} />
-                        <Button
-                          className="w-full min-h-7 px-2 text-[11px]"
-                          disabled={raveWarDisabled}
-                          size="sm"
-                          title={
-                            user.status !== "online"
-                              ? "User must be online and active."
-                              : raveWarDisabledReason ?? `Start a private Rave War for ${raveWarStatusLabel}`
-                          }
-                          type="submit"
-                          variant="ghost"
-                        >
-                          <Swords className="h-3.5 w-3.5 text-bc-electric" aria-hidden="true" />
-                          Rave War
-                        </Button>
-                      </form>
+                      <ChallengePlayerButton className="mt-2 w-full min-h-7 px-2 text-[11px]" disabled={raveWarDisabled} roomId={roomId} targetUserId={user.id} />
                     ) : null}
                     {canShowThrowAction ? (
                       <form
@@ -440,9 +436,6 @@ export function ChatRoomPanel({
   presenceUsers = [],
   currentUser,
   currentStarBalance = 0,
-  raveWarEffectiveCostStars,
-  raveWarRemainingCooldownSeconds = 0,
-  raveWarSettings = defaultRaveWarSettings,
   sheepFreeThrowAvailable = false,
   sheepRemainingCooldownSeconds = 0,
   sheepSettings = defaultSheepThrowSettings,
@@ -455,14 +448,17 @@ export function ChatRoomPanel({
   showPresenceRail = false,
   showRoomLinks = true
 }: ChatRoomPanelProps) {
-  const [state, formAction, pending] = useActionState<PublicChatActionState, FormData>(
-    publicChatAction,
-    initialPublicChatActionState
-  );
+  const { effective: performancePreferences } = usePerformancePreferences();
+  const [state, setState] = useState<PublicChatActionState>(initialPublicChatActionState);
+  const [dismissedSuccessRevision, setDismissedSuccessRevision] = useState<number | null>(null);
+  const [pending, setPending] = useState(false);
   const [gifPanelOpen, setGifPanelOpen] = useState(false);
   const [assetPanelOpen, setAssetPanelOpen] = useState(false);
+  const [attachmentUploading, setAttachmentUploading] = useState(false);
   const [starsPanelOpen, setStarsPanelOpen] = useState(false);
   const [composerToolsOpen, setComposerToolsOpen] = useState(false);
+  const [throwPickerOpen, setThrowPickerOpen] = useState(false);
+  const closeThrowPicker = useCallback(() => setThrowPickerOpen(false), []);
   const [presenceRailOpen, setPresenceRailOpen] = useState(true);
   const [gifQuery, setGifQuery] = useState("rave");
   const [gifResults, setGifResults] = useState<GifResult[]>([]);
@@ -476,17 +472,85 @@ export function ChatRoomPanel({
   const [editingMessage, setEditingMessage] = useState<PublicChatMessageRow | null>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [openMessageActionsId, setOpenMessageActionsId] = useState<string | null>(null);
+  const [openModerationMessageId, setOpenModerationMessageId] = useState<string | null>(null);
+  const [unseenMessageCount, setUnseenMessageCount] = useState(0);
   const [syncedMessages, setSyncedMessages] = useState<SyncedMessages | null>(null);
   const [syncedPresence, setSyncedPresence] = useState<SyncedPresence | null>(null);
   const [syncedRoom, setSyncedRoom] = useState<PublicChatRoomRow | null>(null);
   const [localStarBalance, setLocalStarBalance] = useState(currentStarBalance);
   const [localSheepFreeThrowAvailable, setLocalSheepFreeThrowAvailable] = useState(sheepFreeThrowAvailable);
   const [sheepCooldownRemaining, setSheepCooldownRemaining] = useState(sheepRemainingCooldownSeconds);
+  useEffect(() => {
+    function handleThrowsSent(event: Event) {
+      const receipt = (event as CustomEvent<SheepThrowGroupReceipt>).detail;
+      if (!receipt || !Number.isFinite(receipt.balance) || !Number.isFinite(receipt.cooldownSeconds)) return;
+      setLocalStarBalance(receipt.balance);
+      setLocalSheepFreeThrowAvailable(false);
+      setSheepCooldownRemaining(receipt.cooldownSeconds);
+    }
+    window.addEventListener(sheepThrowSentEvent, handleThrowsSent);
+    return () => window.removeEventListener(sheepThrowSentEvent, handleThrowsSent);
+  }, []);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const messagesViewportRef = useRef<HTMLDivElement>(null);
+  const seasonalComposerRef = useRef<HTMLDivElement>(null);
+  const followLatestMessagesRef = useRef(true);
+  const knownMessageIdsRef = useRef<Set<string>>(new Set());
+  const knownMessagesRoomIdRef = useRef<string | undefined>(undefined);
   const gifResultsViewportRef = useRef<HTMLDivElement>(null);
   const gifLoadingRef = useRef(false);
+  const chatActionPendingRef = useRef(false);
   const selectedRoomId = selectedRoom?.id;
+  const showActionFeedback = Boolean(
+    state.message && (state.status !== "success" || state.revision !== dismissedSuccessRevision)
+  );
+
+  const formAction = useCallback<ChatFormAction>(async (formData) => {
+    if (chatActionPendingRef.current) {
+      return;
+    }
+
+    const roomId = formData.get("roomId");
+    const intent = formData.get("intent");
+
+    if (typeof roomId !== "string" || !roomId) {
+      setState({
+        intent: typeof intent === "string" ? intent : undefined,
+        message: "Choose a chat room before sending a message.",
+        status: "error"
+      });
+      return;
+    }
+
+    chatActionPendingRef.current = true;
+    setPending(true);
+
+    try {
+      const response = await fetch(`/api/chat/rooms/${encodeURIComponent(roomId)}/messages`, {
+        body: formData,
+        cache: "no-store",
+        credentials: "same-origin",
+        method: "POST"
+      });
+      const payload = (await response.json()) as PublicChatActionState;
+
+      if (!payload || (payload.status !== "success" && payload.status !== "error")) {
+        throw new Error("Chat returned an invalid response.");
+      }
+
+      setState(payload);
+    } catch {
+      setState({
+        intent: typeof intent === "string" ? intent : undefined,
+        message: "Connection dropped. Your text is still here; reconnect and send again.",
+        status: "error"
+      });
+    } finally {
+      chatActionPendingRef.current = false;
+      setPending(false);
+    }
+  }, []);
   const visibleRoom = syncedRoom && syncedRoom.id === selectedRoomId ? syncedRoom : selectedRoom;
   const visibleMessages = syncedMessages && syncedMessages.roomId === selectedRoomId ? syncedMessages.messages : messages;
   const visiblePresence = syncedPresence && syncedPresence.roomId === selectedRoomId ? syncedPresence.users : presenceUsers;
@@ -494,22 +558,12 @@ export function ChatRoomPanel({
     () => new Set(visiblePresence.filter((user) => user.status === "online").map((user) => user.id)),
     [visiblePresence]
   );
-  const latestMessageId = visibleMessages.length ? visibleMessages[visibleMessages.length - 1]?.id : "empty";
   const currentUserCanModerate = hasPermission(currentUser, "moderation.use");
   const currentUserCanClearChat = Boolean(currentUser && (hasRole(currentUser, "admin") || hasRole(currentUser, "owner")));
   const currentUserCanThrowSheep = Boolean(currentUser && hasRole(currentUser, "supporter"));
-  const currentUserCanStartRaveWars = Boolean(currentUser && raveWarSettings.enabled);
+  const currentUserCanStartRaveWars = Boolean(currentUser);
   const availableThrowSprites = useMemo(() => getAvailableSheepThrowSprites(sheepSettings), [sheepSettings]);
   const defaultThrowSprite = availableThrowSprites[0];
-  const effectiveRaveWarCostStars = raveWarEffectiveCostStars ?? raveWarSettings.costStars;
-  const raveWarDisabledReason = !raveWarSettings.enabled
-    ? "Rave Wars are disabled."
-    : raveWarRemainingCooldownSeconds > 0
-      ? `Rave War cooldown: ${formatRaveWarCooldownLabel(raveWarRemainingCooldownSeconds)}.`
-      : effectiveRaveWarCostStars > currentStarBalance
-        ? `You need ${effectiveRaveWarCostStars.toLocaleString("en-GB")} stars to start a Rave War.`
-        : null;
-  const raveWarStatusLabel = effectiveRaveWarCostStars > 0 ? `${effectiveRaveWarCostStars.toLocaleString("en-GB")} stars` : "free";
   const effectiveSheepCostStars = localSheepFreeThrowAvailable ? 0 : sheepSettings.costStars;
   const currentUserCanAffordSheep = localStarBalance >= effectiveSheepCostStars;
   const sheepThrowCostLabel = localSheepFreeThrowAvailable
@@ -591,6 +645,14 @@ export function ChatRoomPanel({
   }, []);
 
   useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    window.dispatchEvent(new CustomEvent("bouncecore:chat-presence", { detail: { users: visiblePresence } }));
+  }, [visiblePresence]);
+
+  useEffect(() => {
     if (!showPresenceRail) {
       return;
     }
@@ -602,17 +664,32 @@ export function ChatRoomPanel({
     };
   }, [presenceRailOpen, showPresenceRail]);
 
-  const scrollToLatestMessage = useCallback(() => {
+  const scrollToLatestMessage = useCallback((force = false) => {
     const viewport = messagesViewportRef.current;
 
-    if (!viewport) {
+    if (!viewport || (!force && !followLatestMessagesRef.current)) {
       return;
     }
 
+    followLatestMessagesRef.current = true;
+    setUnseenMessageCount(0);
     window.requestAnimationFrame(() => {
       viewport.scrollTop = viewport.scrollHeight;
     });
   }, []);
+
+  const handleMessagesScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const followsLatest = shouldFollowLatestChatMessage(event.currentTarget);
+    followLatestMessagesRef.current = followsLatest;
+
+    if (followsLatest) {
+      setUnseenMessageCount(0);
+    }
+  }, []);
+
+  const jumpToLatestMessages = useCallback(() => {
+    scrollToLatestMessage(true);
+  }, [scrollToLatestMessage]);
 
   const loadLatestMessages = useCallback(async (roomId: string) => {
     const response = await fetch(`/api/chat/rooms/${encodeURIComponent(roomId)}/messages`, {
@@ -644,6 +721,8 @@ export function ChatRoomPanel({
     const roomId = selectedRoomId;
     let fallbackInterval: number | null = null;
     let eventSource: EventSource | null = null;
+    let reconnectAttempt = 0;
+    let reconnectTimer: number | null = null;
 
     async function refreshMessages() {
       if (!active) {
@@ -663,13 +742,60 @@ export function ChatRoomPanel({
       }
 
       void refreshMessages();
-      fallbackInterval = window.setInterval(refreshMessages, 5000);
+      fallbackInterval = window.setInterval(refreshMessages, performancePreferences.realtimeUpdatesEnabled ? 5000 : 15_000);
     }
 
-    if ("EventSource" in window) {
-      eventSource = new EventSource(`/api/chat/rooms/${encodeURIComponent(roomId)}/stream`);
+    function stopPollingFallback() {
+      if (fallbackInterval !== null) {
+        window.clearInterval(fallbackInterval);
+        fallbackInterval = null;
+      }
+    }
 
-      eventSource.addEventListener("messages", (event) => {
+    function clearReconnectTimer() {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    }
+
+    function scheduleReconnect(immediate = false) {
+      if (!active || !("EventSource" in window) || document.visibilityState === "hidden") {
+        return;
+      }
+
+      if (immediate) {
+        clearReconnectTimer();
+      } else if (reconnectTimer !== null) {
+        return;
+      }
+
+      const delay = immediate ? 0 : reconnectDelayMs(reconnectAttempt);
+      reconnectAttempt += 1;
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        connectEventSource();
+      }, delay);
+    }
+
+    function connectEventSource() {
+      if (!active || eventSource || !("EventSource" in window) || document.visibilityState === "hidden") {
+        return;
+      }
+
+      const source = new EventSource(`/api/chat/rooms/${encodeURIComponent(roomId)}/stream`);
+      eventSource = source;
+
+      source.onopen = () => {
+        if (!active || eventSource !== source) {
+          return;
+        }
+
+        reconnectAttempt = 0;
+        stopPollingFallback();
+      };
+
+      source.addEventListener("messages", (event) => {
         if (!active) {
           return;
         }
@@ -688,7 +814,7 @@ export function ChatRoomPanel({
         }
       });
 
-      eventSource.addEventListener("room", (event) => {
+      source.addEventListener("room", (event) => {
         if (!active) {
           return;
         }
@@ -704,7 +830,7 @@ export function ChatRoomPanel({
         }
       });
 
-      eventSource.addEventListener("presence", (event) => {
+      source.addEventListener("presence", (event) => {
         if (!active) {
           return;
         }
@@ -723,28 +849,45 @@ export function ChatRoomPanel({
         }
       });
 
-      eventSource.onerror = () => {
-        if (!active) {
+      source.onerror = () => {
+        if (!active || eventSource !== source) {
           return;
         }
 
-        eventSource?.close();
+        source.close();
         eventSource = null;
         startPollingFallback();
+        scheduleReconnect();
       };
+    }
+
+    function resumeRealtimeConnection() {
+      if (!active || document.visibilityState === "hidden") {
+        return;
+      }
+
+      void refreshMessages();
+      scheduleReconnect(true);
+    }
+
+    if ("EventSource" in window) {
+      connectEventSource();
     } else {
       startPollingFallback();
     }
 
+    window.addEventListener("online", resumeRealtimeConnection);
+    document.addEventListener("visibilitychange", resumeRealtimeConnection);
+
     return () => {
       active = false;
       eventSource?.close();
-
-      if (fallbackInterval !== null) {
-        window.clearInterval(fallbackInterval);
-      }
+      clearReconnectTimer();
+      stopPollingFallback();
+      window.removeEventListener("online", resumeRealtimeConnection);
+      document.removeEventListener("visibilitychange", resumeRealtimeConnection);
     };
-  }, [loadLatestMessages, selectedRoomId]);
+  }, [loadLatestMessages, performancePreferences.realtimeUpdatesEnabled, selectedRoomId]);
 
   useEffect(() => {
     if (state.status !== "success") {
@@ -762,6 +905,7 @@ export function ChatRoomPanel({
     const resetTimer = window.setTimeout(() => {
       setComposerBody("");
       setOpenMessageActionsId(null);
+      setOpenModerationMessageId(null);
       closeComposerPanels();
       setReplyTarget(null);
       setEditingMessage(null);
@@ -796,8 +940,45 @@ export function ChatRoomPanel({
   ]);
 
   useEffect(() => {
-    scrollToLatestMessage();
-  }, [latestMessageId, scrollToLatestMessage]);
+    const roomChanged = knownMessagesRoomIdRef.current !== selectedRoomId;
+    const messageIds = visibleMessages.map((message) => message.id);
+    const newMessageCount = roomChanged ? 0 : countNewChatMessageIds(knownMessageIdsRef.current, messageIds);
+
+    knownMessagesRoomIdRef.current = selectedRoomId;
+    knownMessageIdsRef.current = new Set(messageIds);
+
+    if (roomChanged) {
+      followLatestMessagesRef.current = true;
+      setUnseenMessageCount(0);
+      scrollToLatestMessage(true);
+      return;
+    }
+
+    if (newMessageCount === 0) {
+      return;
+    }
+
+    if (followLatestMessagesRef.current) {
+      scrollToLatestMessage();
+    } else {
+      setUnseenMessageCount((count) => count + newMessageCount);
+    }
+  }, [scrollToLatestMessage, selectedRoomId, visibleMessages]);
+
+  useEffect(() => {
+    if (state.status !== "success" || !state.message || state.revision === undefined) {
+      return;
+    }
+
+    const successRevision = state.revision;
+    const dismissTimer = window.setTimeout(() => {
+      setDismissedSuccessRevision(successRevision);
+    }, 1_800);
+
+    return () => {
+      window.clearTimeout(dismissTimer);
+    };
+  }, [state.message, state.revision, state.status]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -896,6 +1077,56 @@ export function ChatRoomPanel({
     updateMentionQuery(textarea.value, textarea.selectionStart ?? textarea.value.length);
   }
 
+  async function handleAttachmentChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+
+    if (!file || !selectedRoomId || attachmentUploading) {
+      event.target.value = "";
+      return;
+    }
+
+    const uploadData = new FormData();
+    uploadData.set("file", file);
+    uploadData.set("roomId", selectedRoomId);
+    setAttachmentUploading(true);
+    closeComposerPanels();
+
+    try {
+      const response = await fetch("/api/chat/attachments", {
+        body: uploadData,
+        cache: "no-store",
+        credentials: "same-origin",
+        method: "POST"
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: unknown;
+        message?: unknown;
+        revision?: unknown;
+        status?: unknown;
+      };
+
+      if (!response.ok || payload.status !== "success") {
+        throw new Error(typeof payload.error === "string" ? payload.error : "Chat attachment could not be sent.");
+      }
+
+      setState({
+        intent: "attachment",
+        message: typeof payload.message === "string" ? payload.message : "Attachment sent.",
+        revision: typeof payload.revision === "number" ? payload.revision : Date.now(),
+        status: "success"
+      });
+    } catch (error) {
+      setState({
+        intent: "attachment",
+        message: error instanceof Error ? error.message : "Chat attachment could not be sent.",
+        status: "error"
+      });
+    } finally {
+      event.target.value = "";
+      setAttachmentUploading(false);
+    }
+  }
+
   function insertMention(displayName: string) {
     const textarea = textareaRef.current;
     const caretIndex = textarea?.selectionStart ?? composerBody.length;
@@ -922,12 +1153,30 @@ export function ChatRoomPanel({
       starNote: message.starNote
     });
     setOpenMessageActionsId(null);
+    setOpenModerationMessageId(null);
     textareaRef.current?.focus();
   }
 
   function startEditingChatMessage(message: PublicChatMessageRow) {
     setEditingMessage(message);
     setOpenMessageActionsId(null);
+    setOpenModerationMessageId(null);
+  }
+
+  function confirmMessageRemoval(event: FormEvent<HTMLFormElement>, displayName: string) {
+    if (!window.confirm(`Remove ${displayName}'s message from live chat? This action is recorded in the audit log.`)) {
+      event.preventDefault();
+    }
+  }
+
+  function confirmChatBan(event: FormEvent<HTMLFormElement>, displayName: string) {
+    const durationValue = new FormData(event.currentTarget).get("duration");
+    const durationLabel =
+      inlineBanDurationOptions.find((option) => option.value === durationValue)?.label.toLowerCase() ?? "the selected duration";
+
+    if (!window.confirm(`Ban ${displayName} from chat for ${durationLabel}? They will not be able to post during this ban.`)) {
+      event.preventDefault();
+    }
   }
 
   function handleComposerFocus() {
@@ -943,7 +1192,7 @@ export function ChatRoomPanel({
     window.setTimeout(keepComposerVisible, 320);
   }
 
-  async function loadGifs(query: string, offset = 0, append = false) {
+  const loadGifs = useCallback(async (query: string, offset = 0, append = false) => {
     const normalizedQuery = query.trim();
 
     if (!normalizedQuery) {
@@ -1013,7 +1262,19 @@ export function ChatRoomPanel({
       gifLoadingRef.current = false;
       setGifLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!gifPanelOpen || gifResults.length || gifLoadingRef.current) {
+      return;
+    }
+
+    const initialLoadTimer = window.setTimeout(() => {
+      void loadGifs(gifQuery);
+    }, 0);
+
+    return () => window.clearTimeout(initialLoadTimer);
+  }, [gifPanelOpen, gifQuery, gifResults.length, loadGifs]);
 
   async function searchGifs(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1100,7 +1361,7 @@ export function ChatRoomPanel({
   }
 
   return (
-    <section className={cn("relative min-h-0 min-w-0 overflow-hidden rounded-md border border-bc-line bg-bc-panel lg:overflow-visible", className)}>
+    <section className={cn("relative min-h-0 min-w-0 max-w-full overflow-hidden rounded-md border border-bc-line bg-bc-panel lg:overflow-visible", className)}>
       {showPresenceRail ? (
         <ChatPresenceRail
           availableThrowSprites={availableThrowSprites}
@@ -1111,8 +1372,6 @@ export function ChatRoomPanel({
           formAction={formAction}
           open={presenceRailOpen}
           pending={pending}
-          raveWarDisabledReason={raveWarDisabledReason}
-          raveWarStatusLabel={raveWarStatusLabel}
           roleDisplayLabels={roleDisplayLabels}
           roomId={selectedRoom?.id ?? null}
           roomLockedForUser={roomLockedForUser}
@@ -1122,7 +1381,8 @@ export function ChatRoomPanel({
           onToggle={() => setPresenceRailOpen((open) => !open)}
         />
       ) : null}
-      <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-[inherit] bg-inherit">
+      <div className="relative isolate flex h-full min-h-0 min-w-0 max-w-full flex-col overflow-hidden rounded-[inherit] bg-inherit">
+      <SeasonalChatBackground composerRef={seasonalComposerRef} />
       {!hideHeader ? (
         <div className={cn("shrink-0 border-b border-bc-line p-4", mobileLiveMode && "p-3")}>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1186,16 +1446,18 @@ export function ChatRoomPanel({
       <div
         className={cn(
           compact ? "max-h-[380px]" : "max-h-[560px]",
-          "min-h-0 overflow-y-auto overflow-x-hidden p-4",
+          "min-h-0 w-full max-w-full overflow-y-auto overflow-x-hidden p-4",
           messagesClassName
         )}
         data-testid="chat-message-list"
+        onScroll={handleMessagesScroll}
         ref={messagesViewportRef}
       >
         <div className="space-y-3">
           {visibleMessages.map((message) => {
             const mediaSize = imageSize(message.mediaWidth, message.mediaHeight);
             const canReportMessage = Boolean(currentUser && message.authorUserId && currentUser.id !== message.authorUserId);
+            const canMessageAuthor = Boolean(currentUser && message.authorUserId && currentUser.id !== message.authorUserId);
             const canUseMessageActions = Boolean(currentUser && selectedRoom && !message.deletedAt);
             const canEditOwnMessage = canEditChatMessage({
               authorUserId: message.authorUserId,
@@ -1220,8 +1482,11 @@ export function ChatRoomPanel({
                 onlinePresenceUserIds.has(message.authorUserId)
             );
             const messageActionsOpen = openMessageActionsId === message.id;
+            const moderationMenuOpen = openModerationMessageId === message.id;
             const editingThisMessage = editingMessage?.id === message.id;
             const isCustomAssetMessage = (message.kind === "sticker" || message.kind === "emoji") && Boolean(message.mediaUrl);
+            const isImageAttachment = message.kind === "attachment-image" && Boolean(message.mediaUrl);
+            const isFileAttachment = message.kind === "attachment-file" && Boolean(message.mediaUrl);
             const visibleReactionSummaries = message.reactions
               .filter((reaction) => reaction.count > 0)
               .map((summary) => ({
@@ -1232,18 +1497,27 @@ export function ChatRoomPanel({
                 Boolean(reaction.option)
               );
 
-            if (message.kind === "sheep") {
+            if (message.kind === "sheep" || message.kind === "rave-war" || message.kind === "game") {
+              const isRaveWarToast = message.kind === "rave-war" || message.kind === "game";
+              const ToastIcon = message.kind === "game" ? Gamepad2 : isRaveWarToast ? Swords : Sparkles;
+
               return (
                 <article
                   className={cn(
-                    "mx-auto max-w-[92%] scroll-mt-24 rounded-full border border-bc-amber/35 bg-bc-amber/10 px-3 py-2 text-center text-xs font-black text-white shadow-[0_0_22px_rgba(255,176,32,0.12)]",
+                    "mx-auto max-w-[92%] scroll-mt-24 rounded-full border px-3 py-2 text-center text-xs font-black text-white",
+                    isRaveWarToast
+                      ? "border-bc-electric/35 bg-bc-electric/10 shadow-[0_0_22px_rgba(0,213,255,0.12)]"
+                      : "border-bc-amber/35 bg-bc-amber/10 shadow-[0_0_22px_rgba(255,176,32,0.12)]",
                     mobileLiveMode && "max-w-full bg-black/35 px-2 py-1.5 backdrop-blur-sm"
                   )}
                   id={`chat-message-${message.id}`}
                   key={message.id}
                 >
                   <div className="flex min-w-0 items-center justify-center gap-2">
-                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-bc-amber" aria-hidden="true" />
+                    <ToastIcon
+                      className={cn("h-3.5 w-3.5 shrink-0", isRaveWarToast ? "text-bc-electric" : "text-bc-amber")}
+                      aria-hidden="true"
+                    />
                     <span className="min-w-0 break-words">{message.body}</span>
                     <span className="shrink-0 text-[10px] font-semibold text-bc-muted">{formatTime(message.createdAt)}</span>
                   </div>
@@ -1326,7 +1600,10 @@ export function ChatRoomPanel({
                             ? "border-bc-electric/60 bg-bc-electric/15"
                             : "border-bc-line bg-bc-panel hover:border-bc-electric/60"
                         )}
-                        onClick={() => setOpenMessageActionsId(messageActionsOpen ? null : message.id)}
+                        onClick={() => {
+                          setOpenMessageActionsId(messageActionsOpen ? null : message.id);
+                          setOpenModerationMessageId(null);
+                        }}
                         title="Message actions"
                         type="button"
                       >
@@ -1383,23 +1660,56 @@ export function ChatRoomPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <Star className="h-5 w-5 fill-bc-acid text-bc-acid" aria-hidden="true" />
                       <ChatEffectText
+                        animationsEnabled={performancePreferences.animationsEnabled}
                         body={`${(message.starAmount ?? 0).toLocaleString("en-GB")} stars`}
                         className="!mt-0 text-xl font-black text-bc-acid"
                         effectId="legend"
+                        particlesEnabled={performancePreferences.particlesEnabled}
                       />
                       <Badge tone="acid">Stream support</Badge>
                     </div>
                     {message.starNote ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-white">{message.starNote}</p> : null}
                   </div>
+                ) : isImageAttachment ? (
+                  <div className="mt-3">
+                    <Image
+                      alt={message.mediaAlt ?? "Chat image attachment"}
+                      className={`h-auto w-auto max-w-full rounded-md border border-bc-line object-contain ${compact ? "max-h-40" : "max-h-72"}`}
+                      height={mediaSize.height}
+                      onLoad={() => scrollToLatestMessage()}
+                      sizes={compact ? "320px" : "520px"}
+                      src={message.mediaUrl ?? ""}
+                      unoptimized
+                      width={mediaSize.width}
+                    />
+                  </div>
+                ) : isFileAttachment ? (
+                  <a
+                    className="bc-focus-ring mt-3 flex min-w-0 items-center gap-3 rounded-md border border-bc-electric/35 bg-bc-electric/10 p-3 text-white hover:border-bc-electric/70"
+                    download={message.mediaAlt ?? "chat-attachment.zip"}
+                    href={message.mediaUrl ?? "#"}
+                  >
+                    <FileArchive className="h-8 w-8 shrink-0 text-bc-electric" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-black">{message.mediaAlt ?? "ZIP attachment"}</span>
+                      <span className="mt-0.5 block text-[11px] font-semibold text-bc-muted">Available until this chat is cleared</span>
+                    </span>
+                    <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </a>
                 ) : message.kind === "gif" && message.mediaUrl ? (
                   <div className="mt-3">
                     <Image
                       alt={message.mediaAlt ?? message.body}
                       className={`h-auto w-auto max-w-full rounded-md border border-bc-line object-contain ${compact ? "max-h-40" : "max-h-72"}`}
+                      data-chat-media-motion={performancePreferences.animatedMediaEnabled ? "animated" : "preview"}
                       height={mediaSize.height}
-                      onLoad={scrollToLatestMessage}
+                      onLoad={() => scrollToLatestMessage()}
                       sizes={compact ? "320px" : "520px"}
-                      src={message.mediaUrl}
+                      src={
+                        performancePreferences.animatedMediaEnabled
+                          ? message.mediaUrl
+                          : message.mediaPreviewUrl ?? message.mediaUrl
+                      }
                       unoptimized
                       width={mediaSize.width}
                     />
@@ -1411,16 +1721,22 @@ export function ChatRoomPanel({
                       className={`h-auto w-auto max-w-full object-contain ${
                         message.kind === "emoji" ? "max-h-20" : compact ? "max-h-36" : "max-h-56"
                       }`}
+                      data-chat-media-motion={performancePreferences.animatedMediaEnabled ? "animated" : "visible"}
                       height={message.kind === "emoji" ? 96 : 240}
-                      onLoad={scrollToLatestMessage}
+                      onLoad={() => scrollToLatestMessage()}
                       sizes={message.kind === "emoji" ? "96px" : compact ? "220px" : "320px"}
-                      src={message.mediaUrl ?? ""}
+                      src={message.mediaPreviewUrl ?? message.mediaUrl ?? ""}
                       unoptimized
                       width={message.kind === "emoji" ? 96 : 240}
                     />
                   </div>
                 ) : (
-                  <ChatEffectText body={message.body} effectId={message.effectId} />
+                  <ChatEffectText
+                    animationsEnabled={performancePreferences.animationsEnabled}
+                    body={message.body}
+                    effectId={message.effectId}
+                    particlesEnabled={performancePreferences.particlesEnabled}
+                  />
                 )}
 
                 {messageActionsOpen && selectedRoom ? (
@@ -1435,21 +1751,18 @@ export function ChatRoomPanel({
                         Reply
                       </button>
 
+                      {canMessageAuthor ? (
+                        <Link
+                          className={messageActionButtonClass}
+                          href={`/account/messages?user=${encodeURIComponent(message.authorUserId ?? "")}`}
+                        >
+                          <MessageSquare className="h-3.5 w-3.5 text-bc-electric" aria-hidden="true" />
+                          Message
+                        </Link>
+                      ) : null}
+
                       {canStartRaveWarAtMessageAuthor ? (
-                        <form action={formAction} className="inline-flex">
-                          <input name="intent" type="hidden" value="rave-war" />
-                          <input name="roomId" type="hidden" value={selectedRoom.id} />
-                          <input name="targetUserId" type="hidden" value={message.authorUserId ?? ""} />
-                          <button
-                            className={messageActionButtonClass}
-                            disabled={pending || roomLockedForUser || Boolean(raveWarDisabledReason)}
-                            title={raveWarDisabledReason ?? `Start a private Rave War for ${raveWarStatusLabel}`}
-                            type="submit"
-                          >
-                            <Swords className="h-3.5 w-3.5 text-bc-electric" aria-hidden="true" />
-                            Rave War
-                          </button>
-                        </form>
+                        <ChallengePlayerButton className={messageActionButtonClass} disabled={pending || roomLockedForUser} roomId={selectedRoom.id} targetUserId={message.authorUserId ?? ""} />
                       ) : null}
 
                       {canThrowAtMessageAuthor ? (
@@ -1564,60 +1877,99 @@ export function ChatRoomPanel({
                     ) : null}
 
                     {canModerateMessage ? (
-                      <div className="space-y-2 border-t border-bc-line pt-2">
-                        <p className="text-[11px] font-black uppercase text-bc-muted">Moderation</p>
-                        <form action={formAction} className="flex flex-wrap items-center gap-1.5">
-                          <input name="intent" type="hidden" value="delete-message" />
-                          <input name="roomId" type="hidden" value={selectedRoom.id} />
-                          <input name="messageId" type="hidden" value={message.id} />
-                          <Button className="min-h-8 px-2 text-[11px]" disabled={pending} size="sm" type="submit" variant="pink">
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Remove message
-                          </Button>
-                        </form>
+                      <div className="border-t border-bc-line pt-2">
+                        <button
+                          aria-controls={`message-moderation-${message.id}`}
+                          aria-expanded={moderationMenuOpen}
+                          className={cn(
+                            messageActionButtonClass,
+                            "w-full justify-between border-bc-amber/35 bg-bc-amber/5 text-bc-amber hover:border-bc-amber/70"
+                          )}
+                          onClick={() => setOpenModerationMessageId(moderationMenuOpen ? null : message.id)}
+                          type="button"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                            Moderation
+                          </span>
+                          <ChevronRight
+                            className={cn("h-3.5 w-3.5 transition", moderationMenuOpen && "rotate-90")}
+                            aria-hidden="true"
+                          />
+                        </button>
 
-                        {canBanMessageAuthor ? (
-                          <form action={formAction} className="grid gap-1.5">
-                            <input name="intent" type="hidden" value="ban-user" />
-                            <input name="roomId" type="hidden" value={selectedRoom.id} />
-                            <input name="targetUserId" type="hidden" value={message.authorUserId ?? ""} />
-                            <div className="grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                              <select
-                                aria-label="Ban duration"
-                                className="min-h-8 min-w-0 rounded-md border border-bc-line bg-bc-ink px-2 py-1 text-xs text-white"
-                                defaultValue="24h"
-                                name="duration"
+                        {moderationMenuOpen ? (
+                          <div
+                            aria-label={`Moderation actions for ${message.authorDisplayName}'s message`}
+                            className="mt-2 grid gap-2 rounded-md border border-bc-amber/25 bg-black/25 p-2"
+                            id={`message-moderation-${message.id}`}
+                            role="group"
+                          >
+                            <p className="text-[11px] font-semibold text-bc-amber">
+                              Restricted actions. You will be asked to confirm before anything changes.
+                            </p>
+                            <form
+                              action={formAction}
+                              className="flex flex-wrap items-center gap-1.5"
+                              onSubmit={(event) => confirmMessageRemoval(event, message.authorDisplayName)}
+                            >
+                              <input name="intent" type="hidden" value="delete-message" />
+                              <input name="roomId" type="hidden" value={selectedRoom.id} />
+                              <input name="messageId" type="hidden" value={message.id} />
+                              <Button className="min-h-8 px-2 text-[11px]" disabled={pending} size="sm" type="submit" variant="pink">
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                Remove message
+                              </Button>
+                            </form>
+
+                            {canBanMessageAuthor ? (
+                              <form
+                                action={formAction}
+                                className="grid gap-1.5 border-t border-bc-line pt-2"
+                                onSubmit={(event) => confirmChatBan(event, message.authorDisplayName)}
                               >
-                                {inlineBanDurationOptions.map((duration) => (
-                                  <option key={duration.value} value={duration.value}>
-                                    {duration.label}
-                                  </option>
-                                ))}
-                              </select>
-                              <select
-                                aria-label="Ban reason"
-                                className="min-h-8 min-w-0 rounded-md border border-bc-line bg-bc-ink px-2 py-1 text-xs text-white"
-                                defaultValue="spam"
-                                name="banReason"
-                              >
-                                {reportReasonOptions.map((reason) => (
-                                  <option key={reason} value={reason}>
-                                    {reason}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <input
-                              className="min-h-8 min-w-0 rounded-md border border-bc-line bg-bc-ink px-2 py-1 text-xs text-white"
-                              maxLength={160}
-                              name="banNotes"
-                              placeholder="Optional moderation note"
-                            />
-                            <Button className="min-h-8 px-2 text-[11px]" disabled={pending} size="sm" type="submit" variant="dark">
-                              <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                              Ban user from chat
-                            </Button>
-                          </form>
+                                <input name="intent" type="hidden" value="ban-user" />
+                                <input name="roomId" type="hidden" value={selectedRoom.id} />
+                                <input name="targetUserId" type="hidden" value={message.authorUserId ?? ""} />
+                                <div className="grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                                  <select
+                                    aria-label="Ban duration"
+                                    className="min-h-8 min-w-0 rounded-md border border-bc-line bg-bc-ink px-2 py-1 text-xs text-white"
+                                    defaultValue="24h"
+                                    name="duration"
+                                  >
+                                    {inlineBanDurationOptions.map((duration) => (
+                                      <option key={duration.value} value={duration.value}>
+                                        {duration.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <select
+                                    aria-label="Ban reason"
+                                    className="min-h-8 min-w-0 rounded-md border border-bc-line bg-bc-ink px-2 py-1 text-xs text-white"
+                                    defaultValue="spam"
+                                    name="banReason"
+                                  >
+                                    {reportReasonOptions.map((reason) => (
+                                      <option key={reason} value={reason}>
+                                        {reason}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <input
+                                  className="min-h-8 min-w-0 rounded-md border border-bc-line bg-bc-ink px-2 py-1 text-xs text-white"
+                                  maxLength={160}
+                                  name="banNotes"
+                                  placeholder="Optional moderation note"
+                                />
+                                <Button className="min-h-8 px-2 text-[11px]" disabled={pending} size="sm" type="submit" variant="dark">
+                                  <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Ban user from chat
+                                </Button>
+                              </form>
+                            ) : null}
+                          </div>
                         ) : null}
                       </div>
                     ) : null}
@@ -1639,15 +1991,31 @@ export function ChatRoomPanel({
         </div>
       </div>
 
+      {unseenMessageCount > 0 ? (
+        <div aria-live="polite" className="shrink-0 border-t border-bc-line bg-bc-panel/95 px-2 py-1.5 text-center">
+          <button
+            className="bc-focus-ring inline-flex min-h-8 items-center gap-1.5 rounded-full border border-bc-electric/45 bg-bc-electric/10 px-3 text-xs font-black text-bc-electric transition hover:border-bc-electric hover:bg-bc-electric/20 hover:text-white"
+            onClick={jumpToLatestMessages}
+            type="button"
+          >
+            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            {unseenMessageCount.toLocaleString("en-GB")} new {unseenMessageCount === 1 ? "message" : "messages"}
+          </button>
+        </div>
+      ) : null}
+
       <div
+        data-chat-composer
+        ref={seasonalComposerRef}
         className={cn(
           "shrink-0 border-t border-bc-line p-4",
           mobileLiveMode &&
             "sticky bottom-0 z-30 max-h-[38dvh] overflow-y-auto bg-bc-panel/95 p-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom)+var(--bc-mobile-keyboard-inset,0px))] backdrop-blur-md lg:static lg:max-h-none lg:overflow-visible lg:bg-transparent lg:p-3 lg:backdrop-blur-none"
         )}
       >
-        {state.message ? (
+        {showActionFeedback ? (
           <div
+            aria-live="polite"
             className={`mb-2 rounded-md border p-2 text-xs ${
               state.status === "error"
                 ? "border-bc-pink/30 bg-bc-pink/10 text-bc-pink"
@@ -1733,7 +2101,13 @@ export function ChatRoomPanel({
               {composerBody.trim() && selectedEffectId ? (
                 <div className={cn("rounded-md border border-bc-line bg-bc-ink px-3 py-2", mobileLiveMode && "max-h-16 overflow-hidden px-2 py-1.5 lg:max-h-none lg:px-3 lg:py-2")}>
                   <div className="text-xs font-semibold uppercase text-bc-muted">Preview</div>
-                  <ChatEffectText body={composerBody} className="mt-2" effectId={selectedEffectId} />
+                  <ChatEffectText
+                    animationsEnabled={performancePreferences.animationsEnabled}
+                    body={composerBody}
+                    className="mt-2"
+                    effectId={selectedEffectId}
+                    particlesEnabled={performancePreferences.particlesEnabled}
+                  />
                 </div>
               ) : null}
               <div
@@ -1750,13 +2124,14 @@ export function ChatRoomPanel({
                   className={cn(
                     "flex w-full min-w-0 flex-wrap justify-start gap-2 sm:w-auto sm:justify-end",
                     mobileLiveMode &&
-                      "grid w-full grid-cols-[8.5rem_2rem_3.5rem] gap-1 overflow-visible pb-0 lg:w-auto lg:flex lg:flex-wrap lg:gap-2"
+                      "grid w-full max-w-full grid-cols-[minmax(0,1fr)_2rem_minmax(4.5rem,auto)] gap-1 overflow-hidden pb-0 lg:w-auto lg:flex lg:flex-wrap lg:gap-2 lg:overflow-visible",
+                    mobileLiveMode && currentUserCanThrowSheep && "grid-cols-[minmax(0,1fr)_2rem_2rem_minmax(4.5rem,auto)]"
                   )}
                 >
                   <ChatEffectSelector
                     className={cn(
                       "text-[10px] sm:text-xs",
-                      mobileLiveMode && "lg:text-xs"
+                      mobileLiveMode && "!w-full !flex-auto lg:!w-[8.5rem] lg:!flex-none lg:text-xs"
                     )}
                     disabled={roomLockedForUser}
                     onChange={setSelectedEffectId}
@@ -1782,6 +2157,23 @@ export function ChatRoomPanel({
                     <Plus className={cn("h-3.5 w-3.5 shrink-0 transition", composerToolsOpen && "rotate-45")} aria-hidden="true" />
                     <span className="sr-only">Chat tools</span>
                   </Button>
+                  {currentUserCanThrowSheep ? (
+                    <Button
+                      aria-label="Throw to online users"
+                      className="h-8 min-h-8 w-8 shrink-0 px-0"
+                      data-chat-throw-button
+                      disabled={pending || roomLockedForUser}
+                      onClick={() => {
+                        closeComposerPanels();
+                        setThrowPickerOpen(true);
+                      }}
+                      title="Throw to online users"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <Target className="h-3.5 w-3.5 text-bc-electric" aria-hidden="true" />
+                    </Button>
+                  ) : null}
                   <Button
                     className={cn("h-8 min-h-8 shrink-0 px-2 text-[11px]", mobileLiveMode && "lg:h-8 lg:min-h-8 lg:px-3 lg:text-xs")}
                     disabled={pending || roomLockedForUser}
@@ -1794,6 +2186,18 @@ export function ChatRoomPanel({
                 </div>
               </div>
             </form>
+
+            {currentUserCanModerate ? (
+              <input
+                accept=".jpg,.jpeg,.jfif,.png,.gif,.webp,.avif,.bmp,.zip,image/jpeg,image/png,image/gif,image/webp,image/avif,image/bmp,application/zip"
+                className="sr-only"
+                disabled={attachmentUploading || roomLockedForUser}
+                onChange={handleAttachmentChange}
+                ref={attachmentInputRef}
+                tabIndex={-1}
+                type="file"
+              />
+            ) : null}
 
             {composerToolsOpen ? (
               <section className={cn("rounded-md border border-bc-line bg-bc-ink p-2", mobileLiveMode && "p-1.5")}>
@@ -1830,6 +2234,26 @@ export function ChatRoomPanel({
                     <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
                     GIF
                   </Button>
+                  {currentUserCanModerate ? (
+                    <Button
+                      className="min-h-8 px-2 text-xs"
+                      disabled={pending || attachmentUploading || roomLockedForUser}
+                      onClick={() => {
+                        attachmentInputRef.current?.click();
+                        closeComposerPanels();
+                      }}
+                      title="Attach a temporary image or ZIP file"
+                      type="button"
+                      variant="ghost"
+                    >
+                      {attachmentUploading ? (
+                        <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      Attach
+                    </Button>
+                  ) : null}
                   <Button
                     className="min-h-8 px-2 text-xs"
                     disabled={roomLockedForUser}
@@ -1845,6 +2269,7 @@ export function ChatRoomPanel({
                     <Smile className="h-3.5 w-3.5" aria-hidden="true" />
                     Stickers
                   </Button>
+                  <ChallengePlayerButton disabled={pending || roomLockedForUser} roomId={selectedRoom.id} />
                   {currentUserCanClearChat ? (
                     <form action={formAction}>
                       <input name="intent" type="hidden" value="clear-room" />
@@ -1953,7 +2378,14 @@ export function ChatRoomPanel({
                 </form>
 
                 {gifLoading && !gifResults.length ? <p className="mt-3 text-sm text-bc-muted">Loading GIFs...</p> : null}
-                {gifError ? <p className="mt-3 text-sm text-bc-muted">{gifError}</p> : null}
+                {gifError ? (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-bc-line bg-bc-panel px-3 py-2">
+                    <p className="text-sm text-bc-muted">{gifError}</p>
+                    <Button disabled={gifLoading} onClick={() => void loadGifs(gifQuery)} size="sm" type="button" variant="ghost">
+                      Retry
+                    </Button>
+                  </div>
+                ) : null}
 
                 {gifResults.length ? (
                   <div
@@ -1990,6 +2422,7 @@ export function ChatRoomPanel({
                               <Image
                                 alt={gif.title}
                                 className="h-full w-full object-cover transition group-hover:scale-105"
+                                data-chat-media-motion={performancePreferences.animatedMediaEnabled ? "animated" : "preview"}
                                 height={resultSize.height}
                                 sizes={compact ? "160px" : "220px"}
                                 src={gif.previewUrl}
@@ -2025,6 +2458,9 @@ export function ChatRoomPanel({
         )}
       </div>
       </div>
+      {throwPickerOpen && currentUser && currentUserCanThrowSheep ? (
+        <MobileThrowPicker currentUserId={currentUser.id} onClose={closeThrowPicker} users={visiblePresence} />
+      ) : null}
     </section>
   );
 }

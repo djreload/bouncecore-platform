@@ -68,6 +68,7 @@ Users & Access:
 Live Streaming:
 
 - Stream dashboard: `/admin/stream`
+- Auto DJ: `/admin/auto-dj`
 - Stream keys: `/admin/stream-keys`
 - Stream sessions: `/admin/stream-sessions`
 - Schedules: `/admin/schedules`

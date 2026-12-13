@@ -1,9 +1,14 @@
 export const restreamProviders = ["custom", "youtube", "facebook"] as const;
+export const restreamTargetSlots = ["primary", "secondary"] as const;
 
 export type RestreamProvider = (typeof restreamProviders)[number];
+export type RestreamTargetSlot = (typeof restreamTargetSlots)[number];
 
 export type RestreamSettings = {
+  broadcastDescription: string;
+  broadcastTitle: string;
   enabled: boolean;
+  facebookPageId: string;
   label: string;
   provider: RestreamProvider;
   serverUrl: string;
@@ -16,8 +21,11 @@ export type AdminRestreamSettings = Omit<RestreamSettings, "streamKey"> & {
 };
 
 export type RestreamSettingsInput = {
+  broadcastDescription?: string;
+  broadcastTitle?: string;
   clearStreamKey?: boolean;
   enabled: boolean;
+  facebookPageId?: string;
   label: string;
   provider: string;
   serverUrl: string;
@@ -25,12 +33,27 @@ export type RestreamSettingsInput = {
 };
 
 export const defaultRestreamSettings: RestreamSettings = {
+  broadcastDescription: "",
+  broadcastTitle: "",
   enabled: false,
+  facebookPageId: "",
   label: "",
   provider: "custom",
   serverUrl: "",
   streamKey: ""
 };
+
+export function restreamTargetSlotValue(value: unknown): RestreamTargetSlot {
+  if (!restreamTargetSlots.includes(value as RestreamTargetSlot)) {
+    throw new Error("Invalid restream destination.");
+  }
+
+  return value as RestreamTargetSlot;
+}
+
+export function restreamProviderForSlot(slot: RestreamTargetSlot): Extract<RestreamProvider, "youtube" | "facebook"> {
+  return slot === "primary" ? "youtube" : "facebook";
+}
 
 function textValue(value: unknown, maxLength: number) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
@@ -125,7 +148,10 @@ export function normalizeRestreamSettings(value: unknown): RestreamSettings {
   const candidate = value as Partial<Record<keyof RestreamSettings, unknown>>;
 
   return {
+    broadcastDescription: textValue(candidate.broadcastDescription, 5000),
+    broadcastTitle: textValue(candidate.broadcastTitle, 100),
     enabled: boolValue(candidate.enabled),
+    facebookPageId: textValue(candidate.facebookPageId, 100),
     label: textValue(candidate.label, 80),
     provider: providerValue(candidate.provider),
     serverUrl: textValue(candidate.serverUrl, 400),
@@ -135,7 +161,10 @@ export function normalizeRestreamSettings(value: unknown): RestreamSettings {
 
 export function mergeRestreamSettingsInput(input: RestreamSettingsInput, existing = defaultRestreamSettings): RestreamSettings {
   return {
+    broadcastDescription: textValue(input.broadcastDescription, 5000),
+    broadcastTitle: textValue(input.broadcastTitle, 100),
     enabled: input.enabled,
+    facebookPageId: textValue(input.facebookPageId, 100),
     label: textValue(input.label, 80),
     provider: providerValue(input.provider),
     serverUrl: textValue(input.serverUrl, 400),
@@ -171,6 +200,18 @@ export function buildRestreamTargetUrl(settings: RestreamSettings) {
   return parsed.toString();
 }
 
+export function validateManualRestreamSettings(settings: RestreamSettings) {
+  if (!settings.enabled) {
+    return;
+  }
+
+  if (!settings.serverUrl.trim() || !settings.streamKey.trim()) {
+    throw new Error("Enter a server URL and stream key before enabling this destination. Disable the destination before clearing its key.");
+  }
+
+  buildRestreamTargetUrl(settings);
+}
+
 export function toAdminRestreamSettings(settings: RestreamSettings): AdminRestreamSettings {
   let targetHost: string | null = null;
 
@@ -182,7 +223,10 @@ export function toAdminRestreamSettings(settings: RestreamSettings): AdminRestre
   }
 
   return {
+    broadcastDescription: settings.broadcastDescription,
+    broadcastTitle: settings.broadcastTitle,
     enabled: settings.enabled,
+    facebookPageId: settings.facebookPageId,
     label: settings.label,
     provider: settings.provider,
     serverUrl: settings.serverUrl,

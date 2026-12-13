@@ -5,9 +5,8 @@ import { assertUserCanPostInChat } from "@/lib/chat/moderation-service";
 import { pruneExpiredChatHistory } from "@/lib/chat/chat-service";
 import type { StarAlertSettings } from "@/lib/stars/star-alert-settings";
 import { getStarAlertSettings } from "@/lib/stars/star-alert-settings-service";
+import { normalizeLiveStarSendAmount } from "@/lib/stars/star-send-core";
 import { syncStreamProviderSnapshot } from "@/lib/stream/stream-session-sync-service";
-
-export const liveStarSendAmounts = [10, 25, 50, 100, 250] as const;
 
 export type LiveStarSupportData = {
   alertSettings: StarAlertSettings;
@@ -25,6 +24,11 @@ export type LiveStarSupportData = {
     displayName: string;
     note: string | null;
   }>;
+  allTimeLeaderboard: Array<{
+    displayName: string;
+    stars: number;
+    userId: string;
+  }>;
   leaderboard: Array<{
     displayName: string;
     stars: number;
@@ -39,16 +43,6 @@ export type LiveStarSupportData = {
   sessionActive: boolean;
   totalStarsSent: number;
 };
-
-function parseStarSendAmount(value: string) {
-  const amount = Number(value);
-
-  if (!Number.isInteger(amount) || !liveStarSendAmounts.includes(amount as (typeof liveStarSendAmounts)[number])) {
-    throw new Error("Choose a valid star amount.");
-  }
-
-  return amount;
-}
 
 function normalizeNote(value: string | undefined) {
   const note = value?.trim() ?? "";
@@ -119,7 +113,7 @@ export async function createLiveChatStarSend(
   await pruneExpiredChatHistory();
   await assertUserCanPostInChat(userId, roomId);
 
-  const amount = parseStarSendAmount(input.amount);
+  const amount = normalizeLiveStarSendAmount(input.amount);
   const note = normalizeNote(input.note);
 
   await syncStreamProviderSnapshot().catch(() => {
@@ -244,20 +238,36 @@ export async function createLiveChatStarSend(
 export async function getLiveStarSupportData(): Promise<LiveStarSupportData> {
   const session = await currentOpenStreamSession();
   const leaderboardPeriod = weeklyStarLeaderboardWindow();
+  const liveRoomWhere = {
+    room: {
+      type: "live"
+    }
+  } as const;
   const where = {
     createdAt: {
       gte: leaderboardPeriod.startsAt,
       lt: leaderboardPeriod.endsAt
     },
-    room: {
-      type: "live"
-    }
+    ...liveRoomWhere
   };
-  const [alertSettings, sends, aggregate, sendCount, recentSends] = await Promise.all([
+  const [alertSettings, sends, allTimeSends, aggregate, sendCount, recentSends] = await Promise.all([
     getStarAlertSettings(),
     prisma.starSend.groupBy({
       by: ["userId"],
       where,
+      _sum: {
+        amount: true
+      },
+      orderBy: {
+        _sum: {
+          amount: "desc"
+        }
+      },
+      take: 20
+    }),
+    prisma.starSend.groupBy({
+      by: ["userId"],
+      where: liveRoomWhere,
       _sum: {
         amount: true
       },
@@ -295,7 +305,7 @@ export async function getLiveStarSupportData(): Promise<LiveStarSupportData> {
   const users = await prisma.user.findMany({
     where: {
       id: {
-        in: sends.map((send) => send.userId)
+        in: Array.from(new Set([...sends, ...allTimeSends].map((send) => send.userId)))
       }
     },
     select: {
@@ -316,6 +326,11 @@ export async function getLiveStarSupportData(): Promise<LiveStarSupportData> {
 
   return {
     alertSettings,
+    allTimeLeaderboard: allTimeSends.map((send) => ({
+      displayName: userById.get(send.userId) ?? "Viewer",
+      stars: send._sum.amount ?? 0,
+      userId: send.userId
+    })),
     latestSend: recentSendRows.at(-1) ?? null,
     recentSends: recentSendRows,
     leaderboard: sends.map((send) => ({

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
-import { fireRaveWarShot, surrenderRaveWar } from "@/lib/rave-wars/rave-war-service";
+import { fireRaveWarShot, moveRaveWarPlayer, surrenderRaveWar } from "@/lib/rave-wars/rave-war-service";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -34,8 +34,20 @@ export async function POST(request: Request, context: RouteContext) {
     if (action === "fire") {
       return NextResponse.json({
         war: await fireRaveWarShot(warId, user.id, {
+          actionId: payload.actionId,
           angle: payload.angle,
-          power: payload.power
+          facing: payload.facing,
+          power: payload.power,
+          weaponId: payload.weaponId
+        })
+      });
+    }
+
+    if (action === "move") {
+      return NextResponse.json({
+        war: await moveRaveWarPlayer(warId, user.id, {
+          actionId: payload.actionId,
+          direction: payload.direction
         })
       });
     }

@@ -1,9 +1,14 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeFile } from "node:fs/promises";
+import { pruneInactiveUserInvites } from "../lib/auth/user-invite-service";
 import { pruneExpiredChatHistory } from "../lib/chat/chat-service";
 import { prisma } from "../lib/db/prisma";
+import { reconcileRpsMatches } from "../lib/games/rps-service";
 import { checkExpoMobilePushReceipts, processQueuedMobilePushDeliveries } from "../lib/mobile/push-dispatch-service";
 import { syncStreamProviderSnapshot } from "../lib/stream/stream-session-sync-service";
+import { monitorStalledRaveWars } from "../lib/rave-wars/rave-war-operator-alert-service";
+import { reconcileRaveWarDeadlines } from "../lib/rave-wars/rave-war-service";
+import { retryPendingSquareWebhookEvents } from "../lib/payments/square-webhook-service";
 import { recordWorkerHeartbeat, type WorkerHeartbeatTask } from "../lib/workers/worker-heartbeat";
 
 type WorkerTask = {
@@ -121,6 +126,20 @@ process.once("SIGTERM", () => {
 const mobilePushLimit = envNumber("WORKER_MOBILE_PUSH_LIMIT", 50);
 const tasks: WorkerTask[] = [
   {
+    enabled: true,
+    intervalMs: 5000,
+    name: "rock-paper-scissors-deadlines",
+    run: () => reconcileRpsMatches()
+  },
+  {
+    enabled: envBoolean("WORKER_USER_INVITE_PRUNE_ENABLED", true),
+    intervalMs: envNumber("WORKER_USER_INVITE_PRUNE_INTERVAL_SECONDS", 60) * 1000,
+    name: "user-invite-prune",
+    run: async () => ({
+      deletedInvites: await pruneInactiveUserInvites()
+    })
+  },
+  {
     enabled: envBoolean("WORKER_CHAT_PRUNE_ENABLED", true),
     intervalMs: envNumber("WORKER_CHAT_PRUNE_INTERVAL_SECONDS", 3600) * 1000,
     name: "chat-history-prune",
@@ -133,6 +152,24 @@ const tasks: WorkerTask[] = [
     intervalMs: envNumber("WORKER_STREAM_SYNC_INTERVAL_SECONDS", 15) * 1000,
     name: "stream-provider-sync",
     run: syncStreamProviderSnapshot
+  },
+  {
+    enabled: envBoolean("WORKER_RAVE_WAR_RECONCILE_ENABLED", true),
+    intervalMs: envNumber("WORKER_RAVE_WAR_RECONCILE_INTERVAL_SECONDS", 10) * 1000,
+    name: "rave-war-deadline-reconcile",
+    run: reconcileRaveWarDeadlines
+  },
+  {
+    enabled: envBoolean("WORKER_RAVE_WAR_ALERTS_ENABLED", true),
+    intervalMs: envNumber("WORKER_RAVE_WAR_ALERTS_INTERVAL_SECONDS", 30) * 1000,
+    name: "rave-war-stalled-alerts",
+    run: monitorStalledRaveWars
+  },
+  {
+    enabled: envBoolean("WORKER_SQUARE_WEBHOOK_RETRY_ENABLED", true),
+    intervalMs: envNumber("WORKER_SQUARE_WEBHOOK_RETRY_INTERVAL_SECONDS", 60) * 1000,
+    name: "square-webhook-retry",
+    run: retryPendingSquareWebhookEvents
   },
   {
     enabled: envBoolean("WORKER_MOBILE_PUSH_DISPATCH_ENABLED", true),
