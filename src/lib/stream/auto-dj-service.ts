@@ -8,6 +8,8 @@ import { deleteManagedUploadIfUnreferenced } from "@/lib/media/upload-cleanup-se
 import {
   appendAutoDjItem,
   autoDjContainerPath,
+  autoDjRecordingName,
+  canRecordAutoDjSet,
   moveAutoDjItem,
   normalizeAutoDjFileUrl,
   normalizeAutoDjSettings,
@@ -60,14 +62,15 @@ function cleanTitle(value: string, fallback: string) {
   return value.trim().replace(/\s+/g, " ").slice(0, 120) || fallback;
 }
 
-function liveRecordingTitle(startedAt: Date) {
-  const label = new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Europe/London"
-  }).format(startedAt);
-
-  return `Live set – ${label}`;
+export async function getAutoDjPresenters() {
+  return prisma.user.findMany({
+    where: {
+      status: "active",
+      OR: [{ streamKeys: { some: {} } }, { roles: { some: { role: { name: "streamer" } } } }]
+    },
+    select: { id: true, displayName: true, profile: { select: { slug: true } } },
+    orderBy: [{ displayName: "asc" }, { id: "asc" }]
+  });
 }
 
 export async function getAutoDjSettings() {
@@ -112,11 +115,17 @@ export async function updateAutoDjOptions(
   input: {
     enabled: boolean;
     recordLiveSets: boolean;
+    recordingUserIds: string[];
   },
   actorId: string
 ) {
+  const selected = new Set(input.recordingUserIds);
+  const recordingUserIds = (await getAutoDjPresenters()).filter((user) => selected.has(user.id)).map((user) => user.id);
+  if (selected.size !== recordingUserIds.length) {
+    throw new Error("The DJ list has changed. Refresh the page and check your selection.");
+  }
   const settings = await editPlaylist((current) => {
-    const next = { ...current, ...input, currentItemId: input.enabled ? current.currentItemId : null };
+    const next = { ...current, ...input, recordingUserIds, currentItemId: input.enabled ? current.currentItemId : null };
     return { settings: next, result: next };
   });
 
@@ -127,7 +136,8 @@ export async function updateAutoDjOptions(
     severity: "info",
     metadata: {
       enabled: settings.enabled,
-      recordLiveSets: settings.recordLiveSets
+      recordLiveSets: settings.recordLiveSets,
+      recordingUserIds
     }
   });
 
@@ -234,28 +244,41 @@ export async function nextAutoDjPlaybackItem() {
   return containerPath ? { ...item, containerPath } : null;
 }
 
-export async function autoDjRecordingEnabled() {
-  return (await getAutoDjSettings()).recordLiveSets;
+async function recordingPresenter(fingerprint: string | null) {
+  if (!fingerprint || !/^[a-f0-9]{16}$/.test(fingerprint)) return null;
+  const key = await prisma.streamKey.findUnique({
+    where: { fingerprint, status: "active", revokedAt: null },
+    select: { user: { select: { id: true, displayName: true, status: true } } }
+  });
+  return key?.user.status === "active" ? key.user : null;
 }
 
-export async function registerAutoDjLiveRecording(fileUrlValue: string, startedAtValue: Date) {
+export async function autoDjRecordingStem(fingerprint: string | null, startedAt: Date) {
+  const settings = await getAutoDjSettings();
+  if (!settings.recordLiveSets || !settings.recordingUserIds.length) return null;
+  const presenter = await recordingPresenter(fingerprint);
+  if (!presenter || !canRecordAutoDjSet(settings, presenter.id)) return null;
+  return autoDjRecordingName(presenter.displayName, startedAt).fileStem;
+}
+
+export async function registerAutoDjLiveRecording(fileUrlValue: string, startedAt: Date, fingerprint: string | null) {
   const fileUrl = await assertStoredAutoDjFile(fileUrlValue, "live");
-  const startedAt = Number.isFinite(startedAtValue.getTime()) ? startedAtValue : new Date();
-  const added: AutoDjItem = {
-    id: randomUUID(),
-    title: liveRecordingTitle(startedAt),
-    fileUrl,
-    source: "live",
-    enabled: true,
-    createdAt: new Date().toISOString(),
-    sortOrder: 0
-  };
+  const presenter = await recordingPresenter(fingerprint);
+  const recordingId = randomUUID();
   const update = await editPlaylist<{ rotated: AutoDjItem[]; settings: AutoDjSettings; duplicate: boolean } | null>((current) => {
     if (current.items.some((item) => item.fileUrl === fileUrl)) {
       return { settings: current, result: { settings: current, rotated: [], duplicate: true } };
     }
-    if (!current.recordLiveSets) return { settings: current, result: null };
-    const next = appendAutoDjItem(current, added);
+    if (!presenter || !canRecordAutoDjSet(current, presenter.id)) return { settings: current, result: null };
+    const next = appendAutoDjItem(current, {
+      id: recordingId,
+      title: autoDjRecordingName(presenter.displayName, startedAt).title,
+      fileUrl,
+      source: "live",
+      enabled: true,
+      createdAt: new Date().toISOString(),
+      sortOrder: 0
+    });
     return { settings: next.settings, result: { ...next, duplicate: false } };
   });
   if (!update) {
@@ -267,10 +290,11 @@ export async function registerAutoDjLiveRecording(fileUrlValue: string, startedA
   await Promise.all(rotated.map((item) => deleteManagedUploadIfUnreferenced(item.fileUrl)));
   await writeAuditLog({
     action: "stream.auto_dj.recording.add",
-    target: `stream:auto-dj:${added.id}`,
+    target: `stream:auto-dj:${recordingId}`,
     severity: "info",
     metadata: {
       fileUrl,
+      presenterUserId: presenter?.id,
       rotatedRecordingIds: rotated.map((item) => item.id),
       startedAt: startedAt.toISOString()
     }

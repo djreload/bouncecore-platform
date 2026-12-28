@@ -1,5 +1,5 @@
 import { requireInternalTaskAuth } from "@/lib/internal/task-auth";
-import { autoDjRecordingEnabled, registerAutoDjLiveRecording } from "@/lib/stream/auto-dj-service";
+import { autoDjRecordingStem, registerAutoDjLiveRecording } from "@/lib/stream/auto-dj-service";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -15,9 +15,7 @@ function textResponse(body: string, status = 200) {
 }
 
 function startedAtFromQuery(value: string | null) {
-  const epochSeconds = Number(value);
-
-  return Number.isFinite(epochSeconds) && epochSeconds > 0 ? new Date(epochSeconds * 1000) : new Date();
+  return value && /^[1-9]\d{0,10}$/.test(value) ? new Date(Number(value) * 1000) : null;
 }
 
 export async function GET(request: Request) {
@@ -27,7 +25,10 @@ export async function GET(request: Request) {
     return textResponse(auth.error, auth.status);
   }
 
-  return textResponse((await autoDjRecordingEnabled()) ? "1\n" : "0\n");
+  const startedAt = startedAtFromQuery(new URL(request.url).searchParams.get("startedAt"));
+  if (!startedAt) return textResponse("0\n");
+  const stem = await autoDjRecordingStem(request.headers.get("x-stream-key-fingerprint"), startedAt);
+  return textResponse(stem ? `${stem}\n` : "0\n");
 }
 
 export async function POST(request: Request) {
@@ -45,7 +46,9 @@ export async function POST(request: Request) {
       return textResponse("Missing recording file path.", 400);
     }
 
-    const settings = await registerAutoDjLiveRecording(fileUrl, startedAtFromQuery(url.searchParams.get("startedAt")));
+    const startedAt = startedAtFromQuery(url.searchParams.get("startedAt"));
+    if (!startedAt) return textResponse("Missing recording start time.", 400);
+    const settings = await registerAutoDjLiveRecording(fileUrl, startedAt, request.headers.get("x-stream-key-fingerprint"));
 
     return textResponse(settings ? "registered\n" : "discarded\n");
   } catch (error) {

@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-import { resolveTranscoderSourceUrlTemplate } from "../lib/stream/transcoder-source";
+import { resolveTranscoderSourceUrlTemplate, transcoderSourceResponse } from "../lib/stream/transcoder-source";
 import { mediaGatewayPathOnline } from "../lib/stream/media-gateway-state";
 import {
   mediaGatewayHlsAssetUrl,
@@ -384,14 +384,6 @@ function streamKeyFromPath(path: string | null) {
 
 function mediaGatewayHlsUrl(path: string | null, includeSensitivePath = false) {
   return mediaGatewayHlsUrlFromTemplate(mediaGatewayPlaybackUrl, path, includeSensitivePath);
-}
-
-function currentTranscoderSourceUrl() {
-  if (!transcoderSourceUrlTemplate) {
-    return null;
-  }
-
-  return resolveTranscoderSourceUrlTemplate(transcoderSourceUrlTemplate, primaryIngest()?.ingestPath || state.ingestPath || "live");
 }
 
 function currentRestreamSourceUrl() {
@@ -1295,14 +1287,19 @@ async function route(request: IncomingMessage, response: ServerResponse) {
         return;
       }
 
-      const sourceUrl = currentTranscoderSourceUrl();
+      const source = transcoderSourceResponse(
+        transcoderSourceUrlTemplate,
+        sortedActiveIngests(),
+        state.ingestPath,
+        request.headers["x-auto-dj-source"] === "1"
+      );
 
-      if (!sourceUrl) {
+      if (!source) {
         noContent(response);
         return;
       }
 
-      text(response, 200, `${sourceUrl}\n`);
+      text(response, 200, source);
       return;
     }
 

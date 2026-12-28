@@ -32,3 +32,25 @@ export function resolveTranscoderSourceUrlTemplate(template: string, streamPath:
 export function hasTranscoderPathPlaceholder(template: string) {
   return [...pathPlaceholders, ...rawPathPlaceholders].some((placeholder) => template.includes(placeholder));
 }
+
+// Both the URL and recording identity must come from the same primary snapshot.
+// Legacy workers and ambiguous sources receive the playback URL alone.
+export function transcoderSourceResponse(
+  template: string,
+  ingests: { ingestPath: string; streamKeyFingerprint: string | null; startedAt: string }[],
+  fallbackPath: string | null,
+  includeIdentity: boolean
+) {
+  const primary = ingests[0];
+  const url = resolveTranscoderSourceUrlTemplate(template, primary?.ingestPath || fallbackPath || "live");
+  if (!url || /[\r\n]/.test(url)) return null;
+  const fingerprint = primary?.streamKeyFingerprint;
+  if (
+    !includeIdentity || !primary?.ingestPath || !fingerprint || !/^[a-f0-9]{16}$/.test(fingerprint) ||
+    !hasTranscoderPathPlaceholder(template) ||
+    ingests.slice(1).some((ingest) => resolveTranscoderSourceUrlTemplate(template, ingest.ingestPath) === url)
+  ) return `${url}\n`;
+  const seconds = Math.floor(Date.parse(primary.startedAt) / 1000);
+  if (!Number.isFinite(seconds) || seconds <= 0) return `${url}\n`;
+  return `${url}\n${fingerprint}\n${seconds}\n`;
+}

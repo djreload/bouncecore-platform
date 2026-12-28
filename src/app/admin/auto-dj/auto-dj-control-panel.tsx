@@ -14,6 +14,7 @@ import { uploadAdminMedia } from "@/lib/media/admin-upload-client";
 
 type AutoDjControlPanelProps = {
   settings: AdminAutoDjSettingsRow;
+  presenters: { id: string; displayName: string; profile: { slug: string } | null }[];
 };
 
 function itemDate(value: string) {
@@ -24,7 +25,7 @@ function itemDate(value: string) {
   }).format(new Date(value));
 }
 
-export function AutoDjControlPanel({ settings }: AutoDjControlPanelProps) {
+export function AutoDjControlPanel({ settings, presenters }: AutoDjControlPanelProps) {
   const [state, formAction, pending] = useActionState<AdminStreamActionState, FormData>(
     adminStreamAction,
     initialAdminStreamActionState
@@ -32,6 +33,15 @@ export function AutoDjControlPanel({ settings }: AutoDjControlPanelProps) {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [uploadError, setUploadError] = useState("");
+  const [playback, setPlayback] = useState(settings.enabled);
+  const [recording, setRecording] = useState(settings.recordLiveSets);
+  const [selected, setSelected] = useState(() => new Set(settings.recordingUserIds));
+  const [query, setQuery] = useState("");
+  const filter = query.trim().toLowerCase();
+  const selectedCount = presenters.filter(({ id }) => selected.has(id)).length;
+  const matches = presenters.filter(({ displayName, profile }) =>
+    `${displayName} ${profile?.slug ?? ""}`.toLowerCase().includes(filter)
+  );
   const busy = pending || uploading;
   const liveRecordings = settings.items.filter((item) => item.source === "live").length;
   const manualVideos = settings.items.filter((item) => item.source === "upload").length;
@@ -101,10 +111,10 @@ export function AutoDjControlPanel({ settings }: AutoDjControlPanelProps) {
         </div>
       ) : null}
 
-      <form action={formAction} className="mt-5 grid gap-3 rounded-md border border-bc-line bg-bc-ink p-4 lg:grid-cols-[1fr_1fr_auto]">
+      <form action={formAction} className="mt-5 grid gap-5 rounded-md border border-bc-line bg-bc-ink p-4 lg:grid-cols-2">
         <input name="intent" type="hidden" value="update-auto-dj" />
         <label className="flex items-start gap-3 text-sm text-white">
-          <input className="mt-0.5 h-4 w-4 accent-bc-electric" defaultChecked={settings.enabled} name="enabled" type="checkbox" />
+          <input className="mt-0.5 h-4 w-4 accent-bc-electric" checked={playback} onChange={(event) => setPlayback(event.target.checked)} name="enabled" type="checkbox" />
           <span>
             <span className="block font-semibold">Play Auto DJ while offline</span>
             <span className="mt-1 block text-bc-muted">Play the playlist whenever no DJ is live.</span>
@@ -113,7 +123,8 @@ export function AutoDjControlPanel({ settings }: AutoDjControlPanelProps) {
         <label className="flex items-start gap-3 text-sm text-white">
           <input
             className="mt-0.5 h-4 w-4 accent-bc-electric"
-            defaultChecked={settings.recordLiveSets}
+            checked={recording}
+            onChange={(event) => setRecording(event.target.checked)}
             name="recordLiveSets"
             type="checkbox"
           />
@@ -122,9 +133,65 @@ export function AutoDjControlPanel({ settings }: AutoDjControlPanelProps) {
             <span className="mt-1 block text-bc-muted">Keep the newest five MP4 recordings and rotate out only the oldest replay.</span>
           </span>
         </label>
-        <Button disabled={busy} type="submit">
-          Save Auto DJ
-        </Button>
+        <fieldset className="min-w-0 border-t border-bc-line pt-3 lg:col-span-2">
+          <legend className="pr-3 text-sm font-bold text-white">DJs to record</legend>
+          <p className="text-sm text-bc-muted">
+            Only checked DJs are recorded when they go on air. New DJs start unchecked.
+            Unchecking a DJ and saving discards their current recording. Existing replays stay in the playlist.
+          </p>
+          <div className="my-3 flex flex-wrap items-center gap-2">
+            <input
+              aria-label="Find a DJ"
+              className="min-h-9 w-full rounded-md border border-bc-line bg-bc-panel px-3 text-sm text-white sm:w-56"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Find a DJ"
+              type="search"
+              value={query}
+            />
+            <Button disabled={busy || !presenters.length} onClick={() => setSelected(new Set(presenters.map(({ id }) => id)))} size="sm" type="button" variant="ghost">
+              Select all DJs
+            </Button>
+            <Button disabled={busy || !selectedCount} onClick={() => setSelected(new Set())} size="sm" type="button" variant="ghost">
+              Clear all
+            </Button>
+            <span className="ml-auto text-xs text-bc-muted" aria-live="polite">{selectedCount} of {presenters.length} selected</span>
+          </div>
+          {/* A search must never change which accounts are submitted. */}
+          {presenters.filter(({ id }) => selected.has(id)).map(({ id }) => (
+            <input key={id} name="recordingUserId" type="hidden" value={id} />
+          ))}
+          <div className="grid max-h-72 gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
+            {matches.map((dj) => (
+              <label key={dj.id} className="flex min-w-0 cursor-pointer items-center gap-3 rounded-md border border-bc-line bg-bc-panel px-3 py-2 text-sm hover:border-bc-electric">
+                <input
+                  className="h-4 w-4 shrink-0 accent-bc-electric"
+                  type="checkbox"
+                  checked={selected.has(dj.id)}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const next = new Set(selected);
+                    if (event.target.checked) next.add(dj.id);
+                    else next.delete(dj.id);
+                    setSelected(next);
+                  }}
+                />
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold text-white">{dj.displayName}</span>
+                  <span className="block truncate text-xs text-bc-muted">{dj.profile ? `@${dj.profile.slug}` : `Account …${dj.id.slice(-6)}`}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {!matches.length ? (
+            <p className="text-sm text-bc-muted">{presenters.length ? "No matching DJs." : "DJs appear here when they have a stream key or the streamer role."}</p>
+          ) : null}
+        </fieldset>
+        <div className="flex flex-wrap items-center justify-between gap-3 lg:col-span-2">
+          <p className="text-sm text-bc-muted" aria-live="polite">
+            {!recording ? "Recording is off." : !selectedCount ? "No DJs selected. No sets will be recorded." : "Recordings use the DJ’s name and UK start date and time."}
+          </p>
+          <Button disabled={busy} type="submit">Save Auto DJ</Button>
+        </div>
       </form>
 
       <form className="mt-5 grid gap-3 rounded-md border border-bc-line p-4 lg:grid-cols-[1fr_1fr_auto]" onSubmit={addVideo}>

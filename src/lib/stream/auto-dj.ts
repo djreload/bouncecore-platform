@@ -15,6 +15,7 @@ export type AutoDjItem = {
 export type AutoDjSettings = {
   enabled: boolean;
   recordLiveSets: boolean;
+  recordingUserIds: string[];
   currentItemId: string | null;
   items: AutoDjItem[];
 };
@@ -22,6 +23,7 @@ export type AutoDjSettings = {
 export const defaultAutoDjSettings: AutoDjSettings = {
   enabled: false,
   recordLiveSets: false,
+  recordingUserIds: [],
   currentItemId: null,
   items: []
 };
@@ -109,12 +111,35 @@ export function normalizeAutoDjSettings(value: unknown): AutoDjSettings {
       })
   );
   const currentItemId = stringValue(settings?.currentItemId);
+  const recordingUserIds = Array.isArray(settings?.recordingUserIds)
+    ? [...new Set(settings.recordingUserIds.map(stringValue).filter(Boolean))]
+    : [];
 
   return {
     enabled: settings?.enabled === true,
     recordLiveSets: settings?.recordLiveSets === true,
+    recordingUserIds,
     currentItemId: items.some((item) => item.id === currentItemId) ? currentItemId : null,
     items
+  };
+}
+
+export function canRecordAutoDjSet(settings: AutoDjSettings, userId: string | undefined) {
+  return settings.recordLiveSets && Boolean(userId && settings.recordingUserIds.includes(userId));
+}
+
+export function autoDjRecordingName(displayName: string, startedAt: Date) {
+  const name = displayName.trim().replace(/\s+/g, " ").slice(0, 80) || "DJ";
+  const slug = name.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "") || "DJ";
+  const london = { timeZone: "Europe/London" };
+  const date = new Intl.DateTimeFormat("en-GB", { ...london, dateStyle: "medium", timeStyle: "short" }).format(startedAt);
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    ...london, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(startedAt);
+  const { year, month, day, hour, minute } = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return {
+    title: `${name} – ${date}`,
+    fileStem: `live-${slug}-${year}-${month}-${day}-${hour}${minute}`
   };
 }
 

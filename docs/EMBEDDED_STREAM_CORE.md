@@ -69,6 +69,12 @@ The adaptive primary player uses `/hls/` on port `18889`. The muted secondary-DJ
 
 Open **Admin → Live Streaming → Auto DJ** (`/admin/auto-dj`) with the `stream.settings.manage` permission. Playback and recording are independent and start switched off. Uploaded MP4s stay in the playlist until an administrator deletes them. When a sixth recording finishes, the oldest recording is deleted to keep the five newest sets.
 
+Turn on **Record completed live sets**, tick the accounts in **DJs to record** and choose **Save Auto DJ**. To exclude a DJ, choose **Select all DJs** and untick that account before saving. The list includes active streamers and accounts with stream keys. New accounts start unchecked. The selection follows the account through key changes. With no selection, no sets are recorded, including after upgrading from settings that only had a global recording switch.
+
+The recorder checks permission when the DJ becomes the primary source, every two seconds during recording and when adding the file to the playlist. Clearing a DJ or turning off recording discards their unfinished set. Enabling a DJ applies to their next set. Previously saved replays stay available. Titles and MP4 filenames use the DJ's display name and the set's UK start date and time. Filenames also include a unique suffix.
+
+When deploying this version, update the app, stream core and media transcoder together between broadcasts. The worker requests the primary source URL, key fingerprint and start time together with the internal `X-Auto-DJ-Source: 1` header. Keep the path placeholder in `TRANSCODER_INPUT_URL`. An old stream core, a static source URL, an ambiguous source or an unrecognised key allows live playback but skips recording.
+
 The `media-transcoder` service runs `scripts/media-program.sh`. It cycles through enabled videos using the same adaptive HLS URL and adds a REPLAY badge in the top right of every quality. It checks for a live DJ every two seconds. When a DJ connects, the worker continues from the last published replay segment and crossfades picture and sound into the live set over 1.2 seconds. If the replay file is unavailable the live input fades in on its own. The worker mounts uploads at `/media` and records the original live input without the badge or transition.
 
 `AUTO_DJ_PUBLIC_PLAYBACK_URL` defaults to the configured transcoder HLS URL. `AUTO_DJ_MAX_UPLOAD_BYTES` defaults to 8 GiB per file. The dashboard sends MP4s in 16 MiB chunks so the existing 512 MiB proxy limit can stay in place. Use videos with an audio track.

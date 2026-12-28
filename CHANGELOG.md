@@ -1,5 +1,6 @@
 # Changelog
 
+- Auto DJ now records only selected DJ accounts. New recordings use the DJ’s name and UK start date and time in the playlist and filename. Select DJs before recording after the upgrade.
 - Added Auto DJ under Live Streaming in the admin dashboard. It keeps five recorded sets alongside permanent MP4 uploads, labels replays and crossfades picture and audio when a DJ connects.
 
 - Shortened the Rock, Paper, Scissors hand-shaking reveal countdown to 1.25 seconds, synchronized its three beats and finite animation with the server deadline, and kept the result-reading pause and reduced-motion support unchanged.

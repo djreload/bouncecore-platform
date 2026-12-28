@@ -202,7 +202,8 @@ export async function adminStreamAction(
       await updateAutoDjOptions(
         {
           enabled: formBoolean(formData, "enabled"),
-          recordLiveSets: formBoolean(formData, "recordLiveSets")
+          recordLiveSets: formBoolean(formData, "recordLiveSets"),
+          recordingUserIds: formData.getAll("recordingUserId").filter((value): value is string => typeof value === "string")
         },
         actor.id
       );

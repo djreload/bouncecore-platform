@@ -13,7 +13,7 @@ RECORDING_ROOT="/media/auto-dj/live"
 ON_AIR="/media/auto-dj/.on-air"
 
 live_source() {
-  wget -q -T 5 -O - --header "Authorization: Bearer $LIVE_TOKEN" "$LIVE_SOURCE_URL" 2>/dev/null
+  wget -q -T 5 -O - --header "Authorization: Bearer $LIVE_TOKEN" --header "X-Auto-DJ-Source: 1" "$LIVE_SOURCE_URL" 2>/dev/null
 }
 
 auto_dj() {
@@ -101,13 +101,28 @@ run_program() {
     "$HLS_ROOT/%v/index.m3u8"
 }
 
+recording_stem() {
+  # An older stream core only returns a URL. Keep live playback working
+  # without starting a recorder when we cannot identify the account.
+  [ "${#recording_fingerprint}" -eq 16 ] || return 1
+  case "$recording_fingerprint" in *[!a-f0-9]*) return 1 ;; esac
+  case "$recording_started" in ""|*[!0-9]*) return 1 ;; esac
+  stem="$(auto_dj --header "X-Stream-Key-Fingerprint: $recording_fingerprint" "$AUTO_DJ_RECORDING_URL?startedAt=$recording_started")" || return 1
+  case "$stem" in
+    *[!a-zA-Z0-9_-]*) return 1 ;;
+    live-?*) printf '%s\n' "$stem" ;;
+    *) return 1 ;;
+  esac
+}
+
 register_recording() {
   file_url="$1"
   started_at="$2"
   attempt=1
 
   while [ "$attempt" -le 3 ]; do
-    response="$(wget -q -T 20 -O - --post-data="register=1" --header "Authorization: Bearer $TASK_TOKEN" "$AUTO_DJ_RECORDING_URL?fileUrl=$file_url&startedAt=$started_at" 2>/dev/null || true)"
+    response="$(wget -q -T 20 -O - --post-data="register=1" --header "Authorization: Bearer $TASK_TOKEN" \
+      --header "X-Stream-Key-Fingerprint: $recording_fingerprint" "$AUTO_DJ_RECORDING_URL?fileUrl=$file_url&startedAt=$started_at" 2>/dev/null || true)"
 
     if [ "$response" = "registered" ] || [ "$response" = "discarded" ]; then
       return 0
@@ -147,10 +162,11 @@ reset_program
 replay=""
 
 while true; do
-  if ! source_url="$(live_source)"; then
+  if ! source_info="$(live_source)"; then
     sleep 2
     continue
   fi
+  source_url="$(printf '%s\n' "$source_info" | sed -n '1p')"
 
   if [ -n "$source_url" ]; then
     rm -f "$ON_AIR"
@@ -168,15 +184,27 @@ while true; do
     program_pid=$!
     replay=""
     recorder=""
-    if [ "$(auto_dj "$AUTO_DJ_RECORDING_URL")" = "1" ]; then
-      recording_started="$(date -u +%s)"
-      recording_name="live-$recording_started-$(cat /proc/sys/kernel/random/uuid).mp4"
+    recording_fingerprint="$(printf '%s\n' "$source_info" | sed -n '2p')"
+    recording_started="$(printf '%s\n' "$source_info" | sed -n '3p')"
+    if stem="$(recording_stem)"; then
+      recording_name="$stem-$(cat /proc/sys/kernel/random/uuid).mp4"
       recording_tmp="$RECORDING_ROOT/.${recording_name}.part.mp4"
       # A recording failure must never terminate the public live encoder.
       ffmpeg -nostdin -hide_banner -loglevel error -fflags +genpts+discardcorrupt -i "$source_url" \
         -map 0:v:0 -map 0:a:0 -c copy -movflags +frag_keyframe+empty_moov+default_base_moof \
         "$recording_tmp" &
       recorder=$!
+      # A withdrawn recording permission must not interrupt the live encoder.
+      while kill -0 "$recorder" 2>/dev/null && kill -0 "$program_pid" 2>/dev/null; do
+        sleep 2
+        if ! recording_stem >/dev/null; then
+          kill -KILL "$recorder" 2>/dev/null || true
+          wait "$recorder" 2>/dev/null || true
+          rm -f "$recording_tmp"
+          recorder=""
+          break
+        fi
+      done
     fi
     wait "$program_pid" 2>/dev/null || true
     if [ -n "$recorder" ]; then

@@ -4,6 +4,8 @@ import {
   appendAutoDjItem,
   autoDjContainerPath,
   autoDjLiveRecordingLimit,
+  autoDjRecordingName,
+  canRecordAutoDjSet,
   defaultAutoDjSettings,
   moveAutoDjItem,
   normalizeAutoDjSettings,
@@ -21,6 +23,32 @@ function item(id, source, createdAt, enabled = true) {
     sortOrder: 0
   };
 }
+
+test("Auto DJ only records selected accounts and skips legacy or unidentified sources", () => {
+  const previous = normalizeAutoDjSettings({ recordLiveSets: true });
+  assert.equal(canRecordAutoDjSet(previous, "new-dj"), false);
+  const settings = normalizeAutoDjSettings({
+    recordLiveSets: true,
+    recordingUserIds: ["dj-a", "dj-a", null, "", "dj-b", 4]
+  });
+  assert.deepEqual(settings.recordingUserIds, ["dj-a", "dj-b"]);
+  assert.equal(canRecordAutoDjSet(settings, "dj-a"), true);
+  assert.equal(canRecordAutoDjSet(settings, "dj-c"), false);
+  assert.equal(canRecordAutoDjSet(settings, undefined), false);
+  assert.equal(canRecordAutoDjSet({ ...settings, recordLiveSets: false }, "dj-a"), false);
+  const added = appendAutoDjItem(settings, item("set", "live", "2026-01-15T19:00:00Z")).settings;
+  assert.deepEqual(selectNextAutoDjItem(added).settings.recordingUserIds, settings.recordingUserIds);
+});
+
+test("Recording names use UK start time across midnight and keep paths safe", () => {
+  const summer = autoDjRecordingName("DJ Été / B2B", new Date("2026-06-20T23:30:00Z"));
+  assert.match(summer.title, /DJ Été \/ B2B.*21 Jun 2026.*00:30/);
+  assert.equal(summer.fileStem, "live-DJ-Ete-B2B-2026-06-21-0030");
+  const winter = autoDjRecordingName("../../DJ\nExample", new Date("2026-12-01T18:01:00Z"));
+  assert.equal(winter.fileStem, "live-DJ-Example-2026-12-01-1801");
+  const url = `/uploads/auto-dj/live/${winter.fileStem}-unique.mp4`;
+  assert.equal(autoDjContainerPath(url), `/media/auto-dj/live/${winter.fileStem}-unique.mp4`);
+});
 
 test("Auto DJ rotates only the oldest live recording", () => {
   let settings = {
